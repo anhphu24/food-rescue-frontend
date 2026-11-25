@@ -5,3 +5,9 @@
 - Browser-local demo data are not approved production policy. Business decisions O-01 through O-11 are deferred in the backend repository's docs/BUSINESS_REQUIREMENTS.md. Do not invent pricing, coupon, inventory or POS rules.
 - Keep real environment files, credentials, generated builds and local dependencies out of Git. No REST API or React-to-Django integration exists yet.
 - Run TypeScript, 9 regression tests and Vite build after relevant changes; use browser checks for UI/navigation changes. Do not commit, push or deploy without explicit authorization.
+
+## Codex agent team
+
+- The main Codex thread owns scope, handoffs, and final acceptance. Work directly for small tasks and keep at most two delegated threads open. Use project_pm only for explicitly delegated coordination.
+- Use project_frontend_dev for scoped frontend work, project_ba for unresolved requirements, and project_senior_dev for substantial design review. For cross-repository work, the PM agrees the API contract first and assigns separate owners; treat the sibling checkout as out of write scope unless the Project Owner explicitly includes it.
+- Use project_qa_tester independently after delegated implementation; report PASS, FAIL, or NOT RUN with evidence. Use project_cost_controller for read-only usage review when needed; report unavailable usage as unknown, never zero. Keep personal Codex settings, hooks, and usage data out of Git.
