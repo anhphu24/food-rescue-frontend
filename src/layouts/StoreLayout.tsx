@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { StoreSwitchModal } from '../components/StoreSwitchModal';
+import { PageLoading } from '../components/PageLoading';
+import { PageScrollRestoration } from '../components/PageScrollRestoration';
 
 export const StoreLayout: React.FC = () => {
   const { selectedStore, storeModalOpen, setStoreModalOpen } = useApp();
@@ -157,7 +159,7 @@ export const StoreLayout: React.FC = () => {
               <div className="hidden xl:flex items-center gap-space-xs bg-surface-container-lowest px-space-sm py-space-xs rounded-full shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
                 <span className="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
                 <span className="font-label-badge text-label-badge text-on-surface-variant">
-                  POS連携: オンライン (同期中) 最終更新 18:45
+                  DEMO ONLY · POS未接続
                 </span>
               </div>
             </div>
@@ -196,7 +198,10 @@ export const StoreLayout: React.FC = () => {
         </header>
 
         <main className="relative pt-16 w-full bg-surface min-h-screen">
-          <Outlet />
+          <Suspense fallback={<PageLoading />}>
+            <Outlet />
+            <PageScrollRestoration />
+          </Suspense>
         </main>
       </div>
 

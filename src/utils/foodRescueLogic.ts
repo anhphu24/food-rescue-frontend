@@ -261,7 +261,7 @@ export function verifyCouponAtRegister(
 }
 
 /**
- * Atomically marks an ACQUIRED coupon as USED if all required items are verified.
+ * Marks an ACQUIRED coupon as USED in browser-local demo state after item checks.
  */
 export function redeemCouponAtRegister(
   coupons: CustomerCoupon[],

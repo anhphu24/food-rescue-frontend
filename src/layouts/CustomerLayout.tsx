@@ -1,24 +1,32 @@
-import React, { useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import React, { Suspense, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { StoreSwitchModal } from '../components/StoreSwitchModal';
+import { PageLoading } from '../components/PageLoading';
+import { PageScrollRestoration } from '../components/PageScrollRestoration';
 
 const STITCH_LOGO_URL =
   'https://lh3.googleusercontent.com/aida-public/AB6AXuBlsn4_3t_7oZW1pfzbgEyyS0_e-3W_Dgh9EqnYSjhdJSdT8KdvBVqwrykznUPIglB7T62ZFktb50RJEx1Xz9fbCRSTG98l6gLl4WqPVgeyC-7RPMoQ-WYkxc5nXLQy4MAiSxhnSf07VfetpHp5YAHs12IRqiUARALGiiV-iLrFa0efzolOlwEo-pfr6wpppQd6t-sHltjzgC8JL4wHgeebaIp6p61hbYW43_pjgdIm';
 
 export const CustomerLayout: React.FC = () => {
+  const { pathname } = useLocation();
   const { selectedStore, setStoreModalOpen, storeModalOpen, coupons } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
 
   const activeCouponCount = coupons.filter((c) => c.status === 'ACQUIRED').length;
 
   const navItems = [
-    { to: '/', label: 'ホーム', end: true },
-    { to: '/products', label: '食材を探す', end: false },
-    { to: '/ai-recipes', label: 'AIレシピ', end: false },
-    { to: '/my-coupons', label: 'マイクーポン', end: false },
-    { to: '/mypage', label: 'マイページ', end: false },
+    { to: '/', label: 'ホーム', icon: 'home', end: true },
+    { to: '/products', label: '食材を探す', icon: 'search', end: false },
+    { to: '/ai-recipes', label: 'AIレシピ', icon: 'auto_awesome', end: false },
+    { to: '/my-coupons', label: 'マイクーポン', icon: 'local_offer', end: false },
+    { to: '/mypage', label: 'マイページ', icon: 'person', end: false },
   ];
+  const isCurrentNav = (to: string, isActive: boolean) =>
+    isActive ||
+    (to === '/ai-recipes' && (pathname.startsWith('/recipe-set/') || pathname === '/coupon-confirm')) ||
+    (to === '/mypage' && pathname === '/auth');
 
   return (
     <div className="min-h-screen flex flex-col bg-background font-body-md text-on-surface antialiased">
@@ -28,11 +36,16 @@ export const CustomerLayout: React.FC = () => {
           {/* Left: Brand Logo + Active Store Pill */}
           <div className="flex items-center gap-space-md min-w-0">
             <Link to="/" className="flex items-center gap-space-sm flex-shrink-0">
-              <img
-                alt="Food Rescue Logo"
-                className="h-8 w-auto object-contain"
-                src={STITCH_LOGO_URL}
-              />
+              {logoFailed ? (
+                <span className="material-symbols-outlined text-primary text-[30px]" aria-label="Food Rescue Logo">eco</span>
+              ) : (
+                <img
+                  alt="Food Rescue Logo"
+                  className="h-8 w-auto object-contain"
+                  src={STITCH_LOGO_URL}
+                  onError={() => setLogoFailed(true)}
+                />
+              )}
               <span className="font-headline-md text-headline-md text-primary tracking-tight">
                 Food Rescue
               </span>
@@ -67,7 +80,7 @@ export const CustomerLayout: React.FC = () => {
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  isActive
+                  isCurrentNav(item.to, isActive)
                     ? 'px-space-md py-space-xs transition-colors bg-primary-container text-on-primary-container font-bold rounded-lg font-body-md text-body-md'
                     : 'px-space-md py-space-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors font-body-md text-body-md rounded-lg'
                 }
@@ -137,7 +150,7 @@ export const CustomerLayout: React.FC = () => {
                   end={item.end}
                   onClick={() => setMobileMenuOpen(false)}
                   className={({ isActive }) =>
-                    isActive
+                    isCurrentNav(item.to, isActive)
                       ? 'px-space-md py-space-sm rounded-lg bg-primary-container text-on-primary-container font-body-sm font-bold flex items-center justify-between'
                       : 'px-space-md py-space-sm rounded-lg bg-surface-container-low text-on-surface-variant font-body-sm font-medium flex items-center justify-between'
                   }
@@ -165,9 +178,12 @@ export const CustomerLayout: React.FC = () => {
       </header>
 
       {/* Main Content Area */}
-      <main className="w-full pt-16 bg-background min-h-screen flex-1">
+      <main className="w-full pt-16 pb-16 md:pb-0 bg-background min-h-screen flex-1">
         <div className="flex flex-col w-full">
-          <Outlet />
+          <Suspense fallback={<PageLoading />}>
+            <Outlet />
+            <PageScrollRestoration />
+          </Suspense>
         </div>
       </main>
 
@@ -285,6 +301,15 @@ export const CustomerLayout: React.FC = () => {
           </div>
         </div>
       </footer>
+
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-surface-container-lowest border-t border-outline-variant/30 grid grid-cols-5 pb-[env(safe-area-inset-bottom)]" aria-label="モバイルナビゲーション">
+        {navItems.map((item) => (
+          <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `flex flex-col items-center justify-center gap-0.5 text-[10px] ${isCurrentNav(item.to, isActive) ? 'text-primary font-bold' : 'text-on-surface-variant'}`}>
+            <span className="material-symbols-outlined text-[22px]">{item.icon}</span>
+            <span>{item.label}</span>
+          </NavLink>
+        ))}
+      </nav>
 
       <StoreSwitchModal open={storeModalOpen} onClose={() => setStoreModalOpen(false)} />
     </div>

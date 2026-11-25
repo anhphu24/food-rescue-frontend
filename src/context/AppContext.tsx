@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   INITIAL_CUSTOMER_COUPONS,
   INITIAL_PRODUCT_MASTERS,
@@ -12,6 +13,7 @@ import {
 import type {
   CustomerCoupon,
   ProductMaster,
+  ProductCategory,
   Recipe,
   StaffMember,
   Store,
@@ -22,15 +24,40 @@ import type {
 } from '../types';
 import {
   acquireCouponWithoutStockHold,
+  calculateRecipeSetPricing,
   redeemCouponAtRegister,
   type CouponVerificationResult,
+  type ProductSortKey,
 } from '../utils/foodRescueLogic';
 
+export interface CustomerSearchDraft {
+  query: string;
+  category: ProductCategory | 'すべて';
+  sortBy: ProductSortKey;
+  rescueOnly: boolean;
+}
+
+export type RecipeFilterTab = 'recommended' | 'quick' | 'saving' | 'healthy';
+
+const EMPTY_SEARCH_DRAFT: CustomerSearchDraft = {
+  query: '', category: 'すべて', sortBy: 'discount_desc', rescueOnly: false,
+};
+
 interface AppContextValue {
+  searchDraft: CustomerSearchDraft;
+  setSearchDraft: React.Dispatch<React.SetStateAction<CustomerSearchDraft>>;
+  applySearchRouteParams: (locationKey: string, query: string | null, category: string | null) => void;
+  recipeFilterTab: RecipeFilterTab;
+  setRecipeFilterTab: React.Dispatch<React.SetStateAction<RecipeFilterTab>>;
+  recipeIngredientSelections: Record<string, string[]>;
+  setRecipeIngredientSelection: (recipeId: string, ingredientIds: string[]) => void;
+  saveCustomerScroll: (locationKey: string, scrollY: number) => void;
+  getCustomerScroll: (locationKey: string) => number | undefined;
   stores: Store[];
   selectedStoreId: string;
   selectedStore: Store;
   selectStore: (storeId: string, manual?: boolean) => void;
+  resetDemoData: () => void;
   updateStoreInfo: (storeId: string, patch: Partial<Store>) => void;
 
   productMasters: ProductMaster[];
@@ -47,7 +74,7 @@ interface AppContextValue {
 
   coupons: CustomerCoupon[];
   acquireRecipeCoupon: (recipe: Recipe, selectedIngredientIds?: string[]) => CustomerCoupon;
-  acquireCouponFromRecipe: (recipeId: string, selectedIngredientIds?: string[]) => CustomerCoupon;
+  acquireCouponFromRecipe: (recipeId: string, selectedIngredientIds?: string[]) => CustomerCoupon | null;
   pendingCouponSelection: { recipeId: string; selectedIngredientIds: string[] } | null;
   setPendingCouponSelection: (
     selection: { recipeId: string; selectedIngredientIds: string[] } | null
@@ -79,6 +106,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 interface PersistedState {
   selectedStoreId: string;
+  staffStoreId: string;
   stores: Store[];
   productMasters: ProductMaster[];
   storeLots: StoreLot[];
@@ -96,6 +124,7 @@ function loadInitialState(): PersistedState {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
       return {
         selectedStoreId: parsed.selectedStoreId || INITIAL_STORES[0].id,
+        staffStoreId: parsed.staffStoreId || INITIAL_STORES[0].id,
         stores: parsed.stores?.length ? parsed.stores : INITIAL_STORES,
         productMasters: parsed.productMasters?.length
           ? parsed.productMasters
@@ -115,6 +144,7 @@ function loadInitialState(): PersistedState {
   }
   return {
     selectedStoreId: INITIAL_STORES[0].id,
+    staffStoreId: INITIAL_STORES[0].id,
     stores: INITIAL_STORES,
     productMasters: INITIAL_PRODUCT_MASTERS,
     storeLots: INITIAL_STORE_LOTS,
@@ -127,8 +157,12 @@ function loadInitialState(): PersistedState {
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const location = useLocation();
+  const isStaffPortal = location.pathname.startsWith('/store');
   const initial = useMemo(() => loadInitialState(), []);
-  const [selectedStoreId, setSelectedStoreId] = useState<string>(initial.selectedStoreId);
+  const [customerStoreId, setCustomerStoreId] = useState<string>(initial.selectedStoreId);
+  const [staffStoreId, setStaffStoreId] = useState<string>(initial.staffStoreId);
+  const selectedStoreId = isStaffPortal ? staffStoreId : customerStoreId;
   const [stores, setStores] = useState<Store[]>(initial.stores);
   const [productMasters, setProductMasters] = useState<ProductMaster[]>(initial.productMasters);
   const [storeLots, setStoreLots] = useState<StoreLot[]>(initial.storeLots);
@@ -142,11 +176,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     recipeId: string;
     selectedIngredientIds: string[];
   } | null>(null);
+  const [searchDraft, setSearchDraft] = useState<CustomerSearchDraft>(EMPTY_SEARCH_DRAFT);
+  const [recipeFilterTab, setRecipeFilterTab] = useState<RecipeFilterTab>('recommended');
+  const [recipeIngredientSelections, setRecipeIngredientSelections] = useState<Record<string, string[]>>({});
+  const lastAppliedSearchLocation = useRef<string | null>(null);
+  const customerScrollPositions = useRef(new Map<string, number>());
+
+  const saveCustomerScroll = useCallback((locationKey: string, scrollY: number) => {
+    customerScrollPositions.current.set(locationKey, scrollY);
+    if (customerScrollPositions.current.size > 30) {
+      const oldestKey = customerScrollPositions.current.keys().next().value;
+      if (oldestKey) customerScrollPositions.current.delete(oldestKey);
+    }
+  }, []);
+  const getCustomerScroll = useCallback((locationKey: string) => customerScrollPositions.current.get(locationKey), []);
+
+  const clearCustomerDrafts = () => {
+    setSearchDraft(EMPTY_SEARCH_DRAFT);
+    setRecipeFilterTab('recommended');
+    setRecipeIngredientSelections({});
+    setPendingCouponSelection(null);
+    lastAppliedSearchLocation.current = null;
+    customerScrollPositions.current.clear();
+  };
+
+  const applySearchRouteParams = useCallback((locationKey: string, query: string | null, category: string | null) => {
+    if (lastAppliedSearchLocation.current === locationKey) return;
+    lastAppliedSearchLocation.current = locationKey;
+    if (query !== null || category !== null) {
+      setSearchDraft((previous) => ({
+        ...previous,
+        ...(query !== null ? { query } : {}),
+        ...(category !== null ? { category: category as CustomerSearchDraft['category'] } : {}),
+      }));
+    }
+  }, []);
+
+  const setRecipeIngredientSelection = (recipeId: string, ingredientIds: string[]) => {
+    setRecipeIngredientSelections((previous) => ({ ...previous, [recipeId]: ingredientIds }));
+  };
 
   useEffect(() => {
     try {
       const payload: PersistedState = {
-        selectedStoreId,
+        selectedStoreId: customerStoreId,
+        staffStoreId,
         stores,
         productMasters,
         storeLots,
@@ -161,7 +235,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Ignore storage quota errors
     }
   }, [
-    selectedStoreId,
+    customerStoreId,
+    staffStoreId,
     stores,
     productMasters,
     storeLots,
@@ -183,10 +258,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const selectStore = (storeId: string, manual = true) => {
-    setSelectedStoreId(storeId);
-    if (manual) {
+    if (!isStaffPortal && storeId !== customerStoreId) clearCustomerDrafts();
+    if (isStaffPortal) {
+      setStaffStoreId(storeId);
+    } else {
+      setCustomerStoreId(storeId);
+    }
+    if (manual && !isStaffPortal) {
       setUser((prev) => ({ ...prev, manualStoreSelected: true }));
     }
+  };
+
+  const resetDemoData = () => {
+    clearCustomerDrafts();
+    setCustomerStoreId(INITIAL_STORES[0].id);
+    setStaffStoreId(INITIAL_STORES[0].id);
+    setStores(INITIAL_STORES);
+    setProductMasters(INITIAL_PRODUCT_MASTERS);
+    setStoreLots(INITIAL_STORE_LOTS);
+    setRecipes(INITIAL_RECIPES);
+    setCoupons(INITIAL_CUSTOMER_COUPONS);
+    setCampaigns(INITIAL_STORE_CAMPAIGNS);
+    setStaffMembers(INITIAL_STAFF_MEMBERS);
+    setUser(INITIAL_USER_PROFILE);
+    setPendingCouponSelection(null);
+    setStoreModalOpen(false);
   };
 
   const updateStoreInfo = (storeId: string, patch: Partial<Store>) => {
@@ -196,9 +292,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addProductMaster = (master: ProductMaster) => {
     setProductMasters((prev) => {
       const exists = prev.some((m) => m.janCode === master.janCode);
-      if (exists) {
-        return prev.map((m) => (m.janCode === master.janCode ? { ...m, ...master } : m));
-      }
+      if (exists) return prev;
       return [master, ...prev];
     });
   };
@@ -301,8 +395,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const acquireCouponFromRecipe = (
     recipeId: string,
     selectedIngredientIds?: string[]
-  ): CustomerCoupon => {
-    const target = recipes.find((r) => r.id === recipeId) || recipes[0];
+  ): CustomerCoupon | null => {
+    const target = recipes.find((r) => r.id === recipeId);
+    if (!target || !selectedIngredientIds || !calculateRecipeSetPricing(
+      target.ingredients, selectedIngredientIds, target.setDiscountYen,
+    ).isEligibleForSetCoupon) return null;
     return acquireRecipeCoupon(target, selectedIngredientIds);
   };
 
@@ -348,6 +445,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const setLoggedIn = (loggedIn: boolean, name?: string, email?: string) => {
+    if (loggedIn !== user.isLoggedIn || (email && email !== user.email)) clearCustomerDrafts();
     setUser((prev) => ({
       ...prev,
       isLoggedIn: loggedIn,
@@ -359,10 +457,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   return (
     <AppContext.Provider
       value={{
+        searchDraft,
+        setSearchDraft,
+        applySearchRouteParams,
+        recipeFilterTab,
+        setRecipeFilterTab,
+        recipeIngredientSelections,
+        setRecipeIngredientSelection,
+        saveCustomerScroll,
+        getCustomerScroll,
         stores,
         selectedStoreId,
         selectedStore,
         selectStore,
+        resetDemoData,
         updateStoreInfo,
         productMasters,
         addProductMaster,
