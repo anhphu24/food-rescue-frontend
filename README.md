@@ -1,36 +1,90 @@
-# Food Rescue frontend
+# Food Rescue Frontend
 
-This is the canonical customer and store UI: React 19, TypeScript, Vite 6 and Tailwind 4. Phase 2.7 integrates the approved native TSX design from [Google AI Studio source commit `9ab023a`](https://github.com/anhphu24/food-rescue-frontend/commit/9ab023a129c9a17505e5c2e3a63b512fd03d870f). The 10 customer and 7 store screens are mapped in [SCREEN_MAPPING.md](docs/SCREEN_MAPPING.md). This integration branch preserves the existing frontend repository history and incorporates the finalized local Phase 2.7 baseline `14fac60`. This frontend is a browser-local demo; it does not call Django, PostgreSQL, a REST API or a POS system.
+Food Rescue helps customers discover products, explore recipe-based ingredient sets, and use discount coupons. This repository contains the independent, Japanese-language React frontend for customers and store staff. It currently uses browser-local mock data. The separate [Django backend](https://github.com/anhphu24/Graduation-project) is not connected yet.
 
-## Run and check
+## Architecture and stack
 
-Use Node.js 20 or newer. On Windows PowerShell, use `npm.cmd`:
+The application uses React, TypeScript, Vite, React Router, and Tailwind CSS. It contains 10 customer screens and 7 store management screens. `HashRouter` supports direct links and refreshes through URLs such as `/#/products` and `/#/store/register`; existing route aliases are preserved. Page components load with `React.lazy()`, so each route's page code is requested when needed. Shared navigation remains visible while a page loads.
+
+| Technology | Version in the verified local installation |
+| --- | --- |
+| Node.js / npm | 24.16.0 / 11.13.0 |
+| React / React DOM | 19.3.1 / 19.3.1 |
+| React Router DOM | 7.18.7 |
+| TypeScript | 5.8.3 |
+| Vite | 6.4.6 |
+| Tailwind CSS / `@tailwindcss/vite` | 4.3.5 / 4.3.5 |
+
+The dependency constraints are defined in [`package.json`](package.json); [`package-lock.json`](package-lock.json) records the reproducible installation.
+
+## Repository structure
+
+```text
+src/
+  pages/customer/       Ten customer TSX pages
+  pages/store/          Seven store management TSX pages
+  components/           Shared interface components
+  layouts/              Customer and store navigation/layouts
+  context/              Browser-local demo state
+  data/                 Screen metadata and fictional seed data
+  styles/               Application styling
+  types/                Shared TypeScript types
+  utils/                Demo rules and regression tests
+  App.tsx               Routes and legacy route aliases
+  main.tsx              React entry point
+docs/                   Screen and route mapping
+references/             Visual design references
+index.html              Vite HTML entry point
+vite.config.ts          Vite configuration
+package.json            Dependencies and scripts
+.env.example            Prototype-mode documentation example
+```
+
+See [Screen Mapping](docs/SCREEN_MAPPING.md) for every screen, URL, alias, and page component. The visual reference is [Design System](references/design-system/DESIGN.md).
+
+### Customer screens
+
+Home, product search, product detail, AI recipe suggestions, recipe-set detail, coupon confirmation, saved coupons, coupon barcode, customer profile, and account access.
+
+### Store management screens
+
+Dashboard, product master, product registration, lot inventory, coupon management, register verification, and store settings.
+
+## Run on Windows PowerShell
+
+From this repository root, install dependencies and start Vite:
 
 ```powershell
 npm.cmd ci
 npm.cmd run dev
+```
+
+Open `http://localhost:3000/`. Vite's scripts include `--configLoader runner` for this checkout. Stop the server with Ctrl+C.
+
+In another PowerShell terminal, run TypeScript checking, the 9 existing frontend regression tests, and a production build:
+
+```powershell
 npm.cmd run lint
 npm.cmd test
 npm.cmd run build
+```
+
+To inspect the production build locally:
+
+```powershell
 npm.cmd run preview
 ```
 
-Open `http://localhost:3000/`. This OneDrive-backed checkout needs Vite's `--configLoader runner`; the scripts include it. `build` and `preview` passed in Phase 2.7. The development server may fail during dependency optimization on the OneDrive reparse path; use `build` then `preview` for local inspection if that occurs. Route-level lazy loading reduced the initial JavaScript chunk from 717.40 kB to 342.57 kB (107.71 kB gzip after navigation-state work); the C01 home page adds 53.34 kB (10.84 kB gzip) when visited. The 500 kB build warning no longer appears. Shared navigation stays visible while a page chunk loads and shows a Japanese loading message.
+Open `http://localhost:3000/` for the preview. `dist/` is generated output and is excluded from Git. If the development server encounters dependency optimization issues in a synchronized checkout, the production build and preview provide another way to inspect the UI.
 
-For the 9 existing frontend regression tests, run `npm.cmd test` from this repository root.
+## State and integration boundary
 
-## Architecture and demo scope
+Navigation preserves selected transient customer drafts: product-search filters, the recipe tab, selected recipe ingredients, and relevant scroll positions. Switching accounts or stores clears those drafts. Pages containing coupon status, inventory, pricing, or cashier verification are not kept mounted and must be refreshed from authoritative server data after API integration.
 
-`src/pages/customer/` and `src/pages/store/` contain the 17 active TSX pages with descriptive English filenames; the legacy screen IDs and URL aliases are documented in [SCREEN_MAPPING.md](docs/SCREEN_MAPPING.md). `src/layouts/` contains the customer header/mobile tabs and store sidebar/drawer. `src/components/` contains the store switch modal and barcode rendering. `src/context/AppContext.tsx` holds mock state in browser `localStorage`, `src/data/seedData.ts` holds fictional seed data, and `src/utils/foodRescueLogic.ts` holds demo calculations and validation. No mock dataset should be treated as production business logic. A mock coupon acquisition does not hold inventory. Store redemption is a local simulation; coupon, inventory, tax, pricing and POS rules still need confirmed API contracts before Phase 3.
+`src/context/`, `src/data/`, and `src/utils/` currently implement a browser-local demonstration. Recipe suggestions are fixed demo content, and cashier redemption is a local simulation. No Django API, PostgreSQL access, production authentication, or POS integration is implemented. Mock data and provisional behavior are not approved production business rules. The deferred decisions O-01–O-11 are maintained in the backend repository's `docs/BUSINESS_REQUIREMENTS.md`.
 
-Navigation preserves only transient customer drafts in memory: C02 search filters, the C04 recipe tab, C05 selected ingredient IDs and Back/Forward scroll positions for those pages. Store or account changes clear these drafts; prices and coupon eligibility are recomputed from current context data. Coupon, inventory and cashier pages are not kept mounted. C04 currently displays fixed demo recipe cards, not generated AI results. A future REST API must refresh server-owned coupon, price, stock and redemption data on entry/mutation; this mock frontend has no backend freshness guarantee.
+Future work will define REST contracts with the backend, replace mock data where appropriate, and test the complete customer-to-cashier flow. The current Japanese UI and routes remain the baseline for that integration.
 
-The source repository uses `BrowserRouter`; this project keeps `HashRouter` so direct access and refresh preserve the prior `/#/c01` through `/#/s06` routes and aliases. Canonical routes use readable English paths, such as `/#/products` and `/#/store/register`. Customer and staff store selections remain separate. The mobile bottom tabs were retained from the local project even though the source reference lacks them.
+## VS Code multi-root workspace
 
-Images and fonts are loaded from Google-hosted URLs in the approved export. They loaded during browser QA, but an offline environment needs local asset packaging and image fallbacks before production. The 17 old Stitch `screen.html` files were removed after Project Owner approval and remain recoverable from commit `56c99cf` in the retained original monorepo checkout. The 16 historical screenshots and design guide remain for visual comparison; S02-B has no original screenshot. No `.aistudio` or `metadata.json` is needed to run this project.
-
-The prior generic TSX pages, `AppShell`, `DemoStoreContext`, enhancement panels, `index.css`, and unused `lucide-react` dependency were removed after confirming the active route graph no longer imported them. The reference source's duplicate Stitch customer HTML under its store export was not copied. The frontend repository main branch before integration had no README or `docs/SCREEN_MAPPING.md`; these documents come from the finalized local baseline.
-
-## Backend boundary and repository separation
-
-The independent Django/PostgreSQL backend is [Graduation-project](https://github.com/anhphu24/Graduation-project). This frontend still uses browser-local mock data; REST API, authentication contract, deployment and rollback remain future work. The current branch is local only and has not been pushed.
+In VS Code, choose **File → Open Workspace from File** and select `../Food-Rescue.code-workspace` from this repository. It opens this frontend and the backend as separate Git repositories with practical development tasks.
