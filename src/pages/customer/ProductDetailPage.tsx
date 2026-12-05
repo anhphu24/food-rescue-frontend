@@ -1,19 +1,31 @@
 import React, { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { productImageFallback } from '../../api/adapters';
 
 export const ProductDetailPage: React.FC = () => {
   const { id } = useParams();
-  const { storeLots, activeStoreLots, selectedStore, recipes, productMasters } = useApp();
+  const { storeLots, activeStoreLots, selectedStore, recipes, couponTemplates, productMasters, apiError, customerLoading } = useApp();
   const [shelfModalOpen, setShelfModalOpen] = useState(false);
 
-  const lot =
-    storeLots.find((l) => l.id === id) || activeStoreLots[0] || storeLots[0];
+  const lot = storeLots.find((l) => l.id === id && l.storeId === selectedStore.id);
+  if (!lot) return <div className="max-w-6xl mx-auto p-space-lg" role="status">{customerLoading ? '商品を読み込み中…' : apiError || '商品が見つかりません。'} <Link to="/products">商品一覧へ</Link></div>;
   const master = productMasters.find((m) => m.id === lot.productId);
-  const relatedRecipes = recipes.slice(0, 4);
+  const relatedRecipes = recipes.filter((recipe) =>
+    recipe.ingredients.some((ingredient) => ingredient.id === lot.productId),
+  ).slice(0, 4);
   const crossSellLots = activeStoreLots.filter((l) => l.id !== lot.id).slice(0, 3);
 
   const savingsYen = Math.max(0, lot.originalPrice - lot.discountedPrice);
+  const recipeDiscountLabel = (recipeId: string) => {
+    const template = couponTemplates.find((item) =>
+      item.branch_id === Number(selectedStore.id) && item.recipe_id === Number(recipeId),
+    );
+    if (!template) return null;
+    return template.discount_kind === 'yen'
+      ? `セット割 -¥${Number(template.discount_value).toLocaleString('ja-JP')}`
+      : `セット割 ${Number(template.discount_value).toLocaleString('ja-JP')}%引き`;
+  };
 
   return (
     <div className="w-full max-w-7xl mx-auto px-margin-mobile lg:px-margin py-space-lg flex flex-col gap-space-lg">
@@ -50,7 +62,7 @@ export const ProductDetailPage: React.FC = () => {
         <div className="lg:col-span-7 flex flex-col gap-space-md">
           <div className="relative rounded-2xl overflow-hidden bg-surface-container-lowest shadow-sm aspect-[4/3]">
             <img
-              src={lot.imageUrl}
+              src={lot.imageUrl || productImageFallback}
               alt={lot.productName}
               className="w-full h-full object-cover"
             />
@@ -69,15 +81,14 @@ export const ProductDetailPage: React.FC = () => {
                   inventory_2
                 </span>
                 <span className="font-body-sm text-body-sm">
-                  店頭現品目安:{' '}
+                  店頭在庫:{' '}
                   <strong className="text-primary-fixed text-body-lg">
-                    残り {lot.stockQty}
-                    {lot.stockUnit}
+                    店舗でご確認ください
                   </strong>
                 </span>
               </div>
               <span className="font-label-caption text-label-caption text-surface/80">
-                最終確認 18:45
+                掲載中
               </span>
             </div>
           </div>
@@ -93,17 +104,18 @@ export const ProductDetailPage: React.FC = () => {
                   売り場ロケーション（{selectedStore.name}）
                 </span>
                 <div className="font-body-lg text-body-lg font-bold text-on-surface">
-                  {lot.shelfLocation}
+                  {lot.shelfLocation || '店舗でご確認ください'}
                 </div>
               </div>
             </div>
             <button
               type="button"
+              disabled={!lot.shelfLocation}
               onClick={() => setShelfModalOpen(true)}
               className="inline-flex items-center justify-center gap-1.5 px-space-md py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary font-body-sm text-body-sm font-bold transition-colors shrink-0 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">map</span>
-              <span>売り場マップを見る</span>
+              <span>売り場案内を見る</span>
             </button>
           </div>
 
@@ -114,7 +126,7 @@ export const ProductDetailPage: React.FC = () => {
             </h2>
             <p className="font-body-md text-body-md text-on-surface-variant">
               {master?.description ||
-                '店頭で見切りシールが貼付された新鮮な食品ロス削減対象商品です。本日中のお召し上がり・調理におすすめです。'}
+                '店頭で販売中の食品ロス削減対象商品です。消費期限と商品の状態をお確かめください。'}
             </p>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-space-sm bg-surface-container-low p-space-md rounded-xl">
@@ -129,7 +141,7 @@ export const ProductDetailPage: React.FC = () => {
                   産地・製造
                 </span>
                 <span className="font-body-sm font-bold text-on-surface">
-                  {master?.origin || '国産'}
+                  {master?.origin || '産地未登録'}
                 </span>
               </div>
               <div>
@@ -137,7 +149,7 @@ export const ProductDetailPage: React.FC = () => {
                   規格・容量
                 </span>
                 <span className="font-body-sm font-bold text-on-surface">
-                  {master?.spec || '1パック'}
+                  {master?.spec || '規格未登録'}
                 </span>
               </div>
               <div>
@@ -155,16 +167,13 @@ export const ProductDetailPage: React.FC = () => {
                 <span className="material-symbols-outlined text-primary text-[28px]">eco</span>
                 <div>
                   <span className="font-body-sm font-bold text-primary block">
-                    この1パックを救うと CO2 約 {lot.co2ReductionKg}kg 削減
+                    食品ロス削減量は購入確認後に店舗で集計します
                   </span>
                   <span className="font-label-caption text-label-caption text-on-surface-variant">
-                    杉の木が約1ヶ月かけて吸収するCO2量に相当します
+                    実際の購入数量と商品重量に基づく集計です
                   </span>
                 </div>
               </div>
-              <span className="font-label-numeric-md text-primary bg-primary-fixed px-3 py-1 rounded-full shrink-0">
-                -{lot.co2ReductionKg}kg
-              </span>
             </div>
           </div>
         </div>
@@ -211,23 +220,17 @@ export const ProductDetailPage: React.FC = () => {
             <div className="bg-gradient-to-r from-primary/10 to-tertiary-fixed/25 rounded-xl p-space-md flex flex-col gap-space-sm">
               <div className="flex items-center gap-2 text-primary font-body-md font-bold">
                 <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
-                <span>AIレシピまとめ買いセット割 対象品</span>
+                <span>レシピとクーポンを確認</span>
               </div>
               <p className="font-body-sm text-body-sm text-on-surface-variant">
-                この食材を使ったAIレシピの対象食材（計3品）を一緒に店頭レジで購入すると、見切り価格から<strong>さらに¥100引き</strong>になります。
+                この食材に対応するレシピと、店舗で利用できるクーポンの条件をご確認ください。
               </p>
               <Link
                 to="/ai-recipes"
                 className="w-full py-3.5 px-space-md rounded-xl bg-primary hover:bg-primary-container text-on-primary font-body-lg text-body-lg font-bold shadow-md transition-colors flex items-center justify-center gap-2"
               >
                 <span className="material-symbols-outlined text-[22px]">restaurant_menu</span>
-                <span>この食材のAIレシピ＆セット割を見る</span>
-              </Link>
-              <Link
-                to="/recipe-set/recipe-gyudon"
-                className="w-full py-2.5 px-space-md rounded-xl bg-surface-container-lowest hover:bg-surface-container text-primary font-body-sm text-body-sm font-bold text-center transition-colors"
-              >
-                おすすめ「絶品おうち牛丼セット」へ直接進む →
+                <span>この食材のレシピとクーポンを見る</span>
               </Link>
             </div>
 
@@ -245,7 +248,7 @@ export const ProductDetailPage: React.FC = () => {
                 </div>
               </div>
               <span className="font-label-badge text-label-badge text-primary shrink-0">
-                徒歩{selectedStore.walkMinutes}分
+                {selectedStore.walkMinutes ? `徒歩${selectedStore.walkMinutes}分` : '徒歩情報なし'}
               </span>
             </div>
           </div>
@@ -256,7 +259,7 @@ export const ProductDetailPage: React.FC = () => {
       <section className="flex flex-col gap-space-md">
         <div className="flex items-center justify-between">
           <h2 className="font-headline-md text-headline-md text-on-surface">
-            この店舗の見切り品で作れるAIレシピ
+            この商品を使ったレシピ
           </h2>
           <Link to="/ai-recipes" className="font-body-sm text-primary font-bold hover:underline">
             すべて見る →
@@ -270,10 +273,12 @@ export const ProductDetailPage: React.FC = () => {
               className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col"
             >
               <div className="relative h-36 bg-surface-container">
-                <img src={rec.imageUrl} alt={rec.title} className="w-full h-full object-cover" />
-                <span className="absolute top-2 left-2 bg-primary text-on-primary font-label-caption text-label-caption px-2 py-0.5 rounded-full font-bold">
-                  セット割 -¥{rec.setDiscountYen}
-                </span>
+                <img src={rec.imageUrl || productImageFallback} alt={rec.title} className="w-full h-full object-cover" />
+                {recipeDiscountLabel(rec.id) && (
+                  <span className="absolute top-2 left-2 bg-primary text-on-primary font-label-caption text-label-caption px-2 py-0.5 rounded-full font-bold">
+                    {recipeDiscountLabel(rec.id)}
+                  </span>
+                )}
               </div>
               <div className="p-space-sm flex flex-col gap-1">
                 <span className="font-label-caption text-label-caption text-on-surface-variant">
@@ -284,6 +289,9 @@ export const ProductDetailPage: React.FC = () => {
             </Link>
           ))}
         </div>
+        {relatedRecipes.length === 0 && (
+          <p className="font-body-sm text-body-sm text-on-surface-variant">この商品に対応するレシピは現在ありません。</p>
+        )}
       </section>
 
       {/* Cross-sell In-Store Items */}
@@ -299,7 +307,7 @@ export const ProductDetailPage: React.FC = () => {
               className="bg-surface-container-lowest rounded-xl p-space-sm shadow-xs hover:shadow-sm transition-all flex items-center gap-space-sm"
             >
               <img
-                src={item.imageUrl}
+                src={item.imageUrl || productImageFallback}
                 alt={item.productName}
                 className="w-16 h-16 rounded-lg object-cover shrink-0"
               />
@@ -338,7 +346,7 @@ export const ProductDetailPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-primary text-[24px]">map</span>
                 <h3 className="font-headline-md text-headline-md text-on-surface">
-                  {selectedStore.name} 売り場案内マップ
+                  {selectedStore.name} 売り場案内
                 </h3>
               </div>
               <button
@@ -350,34 +358,9 @@ export const ProductDetailPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="bg-surface-container-low rounded-xl p-space-md grid grid-cols-2 gap-space-sm">
-              {[
-                { zone: 'Aisle 01', label: '青果・特設ワゴン', active: lot.category === '青果' },
-                { zone: 'Aisle 02', label: '鮮魚・氷台ワゴン', active: lot.category === '鮮魚' },
-                { zone: 'Aisle 03', label: '精肉・奥冷ケース', active: lot.category === '精肉' },
-                {
-                  zone: 'Aisle 04',
-                  label: '惣菜・ベーカリー・日配',
-                  active: !['青果', '鮮魚', '精肉'].includes(lot.category),
-                },
-              ].map((z) => (
-                <div
-                  key={z.zone}
-                  className={`p-space-md rounded-xl flex flex-col items-center text-center gap-1 ${
-                    z.active
-                      ? 'bg-primary text-on-primary ring-4 ring-primary/20 shadow-md'
-                      : 'bg-surface-container-lowest text-on-surface'
-                  }`}
-                >
-                  <span className="font-label-caption text-label-caption opacity-80">{z.zone}</span>
-                  <span className="font-body-md font-bold">{z.label}</span>
-                  {z.active && (
-                    <span className="mt-1 bg-secondary-container text-on-secondary font-label-caption px-2 py-0.5 rounded-full font-bold">
-                      現在お探しの売り場
-                    </span>
-                  )}
-                </div>
-              ))}
+            <div className="bg-surface-container-low rounded-xl p-space-md flex items-center gap-space-sm">
+              <span className="material-symbols-outlined text-primary text-[28px]">pin_drop</span>
+              <span className="font-body-md font-bold text-on-surface">{lot.shelfLocation}</span>
             </div>
 
             <p className="font-body-sm text-body-sm text-on-surface-variant">

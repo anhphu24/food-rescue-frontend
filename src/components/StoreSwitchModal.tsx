@@ -5,14 +5,15 @@ import { prioritizeStoresByAddress } from '../utils/foodRescueLogic';
 interface StoreSwitchModalProps {
   open: boolean;
   onClose: () => void;
+  allowedIds?: string[];
 }
 
-export const StoreSwitchModal: React.FC<StoreSwitchModalProps> = ({ open, onClose }) => {
+export const StoreSwitchModal: React.FC<StoreSwitchModalProps> = ({ open, onClose, allowedIds }) => {
   const { stores, selectedStoreId, selectStore, user } = useApp();
 
   if (!open) return null;
 
-  const orderedStores = prioritizeStoresByAddress(stores, user.prioritizeNearbyByAddress);
+  const orderedStores = prioritizeStoresByAddress(stores.filter((store) => !allowedIds || allowedIds.includes(store.id)), user.prioritizeNearbyByAddress);
 
   return (
     <div
@@ -36,7 +37,7 @@ export const StoreSwitchModal: React.FC<StoreSwitchModalProps> = ({ open, onClos
                 ご利用店舗を選択
               </h2>
               <p className="font-body-sm text-body-sm text-on-surface-variant">
-                選択した店舗のリアルタイム見切り品・AIレシピ・クーポンを表示します
+                選択した店舗の商品・レシピ・クーポンを表示します
               </p>
             </div>
           </div>
@@ -101,10 +102,8 @@ export const StoreSwitchModal: React.FC<StoreSwitchModalProps> = ({ open, onClos
                   <div className="flex items-center gap-space-md font-label-caption text-label-caption text-on-surface-variant mt-0.5">
                     <span className="flex items-center gap-1 text-primary font-bold">
                       <span className="material-symbols-outlined text-[14px]">directions_walk</span>
-                      {store.distanceKm}km (徒歩{store.walkMinutes}分)
+                      {store.distanceKm ? `${store.distanceKm}km (徒歩${store.walkMinutes}分)` : '距離情報なし'}
                     </span>
-                    <span>見切り品 {store.rescueCount}点</span>
-                    <span>クーポン {store.couponCount}件</span>
                   </div>
                 </div>
                 <div className="shrink-0">

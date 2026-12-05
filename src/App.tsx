@@ -25,13 +25,20 @@ const CouponManagementPage = React.lazy(() => import('./pages/store/CouponManage
 const RegisterVerificationPage = React.lazy(() => import('./pages/store/RegisterVerificationPage').then(({ RegisterVerificationPage }) => ({ default: RegisterVerificationPage })));
 const StoreSettingsPage = React.lazy(() => import('./pages/store/StoreSettingsPage').then(({ StoreSettingsPage }) => ({ default: StoreSettingsPage })));
 
-const legacyRoutes: Record<ScreenId | 'c04_ai' | 's02_b' | 's02b', string> = {
-  c01: '/', c02: '/products', c03: '/products/lot-01', c04: '/ai-recipes',
-  c05: '/recipe-set/recipe-gyudon', c06: '/coupon-confirm',
-  c07: '/my-coupons', c08: '/my-coupons/cp-active-1', c09: '/mypage', c10: '/auth',
+const legacyRoutes: Partial<Record<ScreenId | 'c04_ai' | 's02_b' | 's02b', string>> = {
+  c01: '/', c02: '/products', c04: '/ai-recipes', c06: '/coupon-confirm',
+  c07: '/my-coupons', c09: '/mypage', c10: '/auth',
   s01: '/store', s02: '/store/products', 's02-b': '/store/products/new',
   s03: '/store/lots', s04: '/store/coupons', s05: '/store/register', s06: '/store/settings',
   c04_ai: '/ai-recipes', s02_b: '/store/products/new', s02b: '/store/products/new',
+};
+
+const LegacyDetailRedirect: React.FC<{ screen: 'c03' | 'c05' | 'c08' }> = ({ screen }) => {
+  const { stores, customerLoading, activeStoreLots, recipes, coupons } = useApp();
+  if (!stores.length || customerLoading) return <div role="status" className="p-space-lg">画面を読み込み中…</div>;
+  if (screen === 'c03') return <Navigate to={activeStoreLots[0] ? `/products/${activeStoreLots[0].id}` : '/products'} replace />;
+  if (screen === 'c05') return <Navigate to={recipes[0] ? `/recipe-set/${recipes[0].id}` : '/ai-recipes'} replace />;
+  return <Navigate to={coupons[0] ? `/my-coupons/${coupons[0].token}` : '/my-coupons'} replace />;
 };
 
 function screenForPath(pathname: string): ScreenId {
@@ -96,6 +103,9 @@ export default function App() {
         {Object.entries(legacyRoutes).map(([path, target]) => (
           <Route key={path} path={`/${path}`} element={<Navigate to={target} replace />} />
         ))}
+        <Route path="/c03" element={<LegacyDetailRedirect screen="c03" />} />
+        <Route path="/c05" element={<LegacyDetailRedirect screen="c05" />} />
+        <Route path="/c08" element={<LegacyDetailRedirect screen="c08" />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AppProvider>

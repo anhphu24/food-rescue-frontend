@@ -1,13 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { IMAGES } from '../../data/seedData';
 import type { ProductCategory, ProductMaster } from '../../types';
 import {
   calculateTaxInclusivePrice,
-  findMasterByJan,
   validateJanCode,
 } from '../../utils/foodRescueLogic';
+import { api, type StaffProduct } from '../../api/services';
+import { ApiError } from '../../api/client';
+import { useStoreAccess } from '../../layouts/StoreLayout';
 
 type ScanState = 'waiting' | 'duplicate' | 'success_new' | 'error';
 
@@ -21,66 +22,66 @@ const CATEGORY_MAP: Record<ProductMaster['categoryCode'], ProductCategory> = {
 };
 
 export const ProductRegistrationPage: React.FC = () => {
-  const { selectedStore, productMasters, addProductMaster } = useApp();
+  const { selectedStore } = useApp();
+  const { chainRole } = useStoreAccess();
+  const canManage = chainRole === 'manager' || chainRole === 'editor';
   const navigate = useNavigate();
+  const [duplicateMaster, setDuplicateMaster] = useState<StaffProduct | null>(null);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   const [inputMode, setInputMode] = useState<'scan' | 'manual'>('scan');
   const [torchActive, setTorchActive] = useState(false);
   const [scannerPaused, setScannerPaused] = useState(false);
   const [scanState, setScanState] = useState<ScanState>('waiting');
 
-  const [janCode, setJanCode] = useState('4902345678998');
-  const [productName, setProductName] = useState('国産豚ロースうす切り (しゃぶしゃぶ用)');
-  const [spec, setSpec] = useState('220g');
-  const [origin, setOrigin] = useState('千葉県産');
+  const [janCode, setJanCode] = useState('');
+  const [productName, setProductName] = useState('');
+  const [spec, setSpec] = useState('');
+  const [origin, setOrigin] = useState('');
   const [categoryCode, setCategoryCode] = useState<ProductMaster['categoryCode']>('meat');
-  const [priceExclTax, setPriceExclTax] = useState('398');
+  const [priceExclTax, setPriceExclTax] = useState('');
+  const [storage, setStorage] = useState<'ambient' | 'chilled' | 'frozen'>('chilled');
+  const [stockUnit, setStockUnit] = useState('個');
   const [aiRole, setAiRole] = useState<ProductMaster['aiRole']>('main');
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
 
-  const duplicateMaster = useMemo(
-    () => findMasterByJan(productMasters, janCode),
-    [productMasters, janCode]
-  );
-
   const janValidation = useMemo(() => validateJanCode(janCode), [janCode]);
-  const canRegister = janValidation.valid && !duplicateMaster && !!productName.trim()
-    && Number(priceExclTax) > 0;
+  const canRegister = canManage && janValidation.valid && !duplicateMaster && !lookupLoading && !!productName.trim()
+    && !!stockUnit.trim() && Number(priceExclTax) >= 0 && priceExclTax.trim() !== '';
   const priceInclTax = useMemo(
     () => calculateTaxInclusivePrice(Number(priceExclTax) || 0, 8),
     [priceExclTax]
   );
 
-  const simulateScan = (state: ScanState) => {
-    setScanState(state);
-    if (state === 'duplicate') {
-      setJanCode('4901234567890');
-    } else if (state === 'success_new') {
-      setJanCode('4902345678998');
-    }
-  };
+  useEffect(() => {
+    setDuplicateMaster(null);
+    if (!janValidation.valid || !selectedStore.id) return;
+    let live = true;
+    setLookupLoading(true);
+    const timer = window.setTimeout(() => {
+      api.products.list(selectedStore.id, { jan: janValidation.cleaned }).then((page) => {
+        if (live) setDuplicateMaster(page.results.find((item) => item.jan === janValidation.cleaned) || null);
+      }).catch((cause) => { if (live) setError(cause instanceof ApiError ? cause.message : 'JANコードを照合できません。'); })
+        .finally(() => { if (live) setLookupLoading(false); });
+    }, 350);
+    return () => { live = false; clearTimeout(timer); };
+  }, [janValidation.valid, janValidation.cleaned, selectedStore.id]);
 
-  const handleConfirmRegister = () => {
-    if (!canRegister) return;
-    const newMaster: ProductMaster = {
-      id: `prod-${Date.now()}`,
-      janCode: janValidation.cleaned,
-      name: productName.trim(),
-      spec: spec.trim() || '220g',
-      origin: origin.trim() || '国産',
-      category: CATEGORY_MAP[categoryCode],
-      categoryCode,
-      standardPriceExclTax: Number(priceExclTax),
-      standardPriceInclTax: priceInclTax,
-      taxRate: 8,
-      aiRole,
-      imageUrl: IMAGES.beefMaster,
-      activeLotCount: 0,
-      status: 'active',
-    };
-    addProductMaster(newMaster);
-    setConfirmModalOpen(false);
-    navigate(`/store/lots?jan=${encodeURIComponent(newMaster.janCode)}`);
+  const handleConfirmRegister = async () => {
+    if (!canRegister || saving) return;
+    setSaving(true); setError('');
+    try {
+      const created = await api.products.create(selectedStore.id, {
+        jan: janValidation.cleaned, name: productName.trim(), category: CATEGORY_MAP[categoryCode],
+        storage, stock_unit: stockUnit.trim(), spec: spec.trim(), origin: origin.trim(),
+        default_price_ex_tax: priceExclTax, tax_rate_percent: '8', default_recipe_role: aiRole,
+      });
+      setConfirmModalOpen(false);
+      navigate(`/store/lots?jan=${encodeURIComponent(created.jan || '')}`);
+    } catch (cause) { setError(cause instanceof ApiError ? cause.message : '商品を登録できません。'); }
+    finally { setSaving(false); }
   };
 
   return (
@@ -132,6 +133,8 @@ export const ProductRegistrationPage: React.FC = () => {
       </div>
 
       {/* Main Split Workspace */}
+      {error && <div role="alert" className="bg-error-container text-on-error-container rounded-xl p-space-md">{error}</div>}
+      {!canManage && <div className="bg-surface-container-low rounded-xl p-space-md">商品マスター登録にはチェーン管理権限が必要です。</div>}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
         {/* Left 5 cols: Camera Scanner & Edge-Case Simulator */}
         <section
@@ -158,9 +161,7 @@ export const ProductRegistrationPage: React.FC = () => {
                 <div className="absolute left-2 right-2 h-0.5 bg-secondary-container shadow-[0_0_10px_#fd761a] animate-scan-laser" />
               )}
               <span className="font-label-caption text-inverse-on-surface/80 bg-on-surface/60 px-2.5 py-1 rounded">
-                {scannerPaused
-                  ? 'スキャン一時停止中'
-                  : 'バーコードを枠内に合わせてください'}
+                カメラスキャンは利用できません。JANコードを手入力してください。
               </span>
             </div>
 
@@ -170,7 +171,7 @@ export const ProductRegistrationPage: React.FC = () => {
           </div>
 
           {/* Camera Control Buttons */}
-          <div className="grid grid-cols-2 gap-space-sm">
+          <div className="hidden grid-cols-2 gap-space-sm">
             <button
               type="button"
               onClick={() => setTorchActive((v) => !v)}
@@ -198,35 +199,35 @@ export const ProductRegistrationPage: React.FC = () => {
           </div>
 
           {/* Scan State Simulation Buttons (Exact Stitch S02-B States) */}
-          <div className="bg-surface-container-low rounded-xl p-space-sm flex flex-col gap-2">
+          <div className="hidden bg-surface-container-low rounded-xl p-space-sm flex-col gap-2">
             <span className="font-label-caption font-bold text-on-surface-variant">
               スキャン状態テスト（プロトタイプ動作切替）
             </span>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
-                onClick={() => simulateScan('waiting')}
+                disabled
                 className="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest hover:bg-surface-container font-label-caption font-bold text-on-surface cursor-pointer"
               >
                 ① スキャン待機
               </button>
               <button
                 type="button"
-                onClick={() => simulateScan('duplicate')}
+                disabled
                 className="px-2.5 py-1.5 rounded-lg bg-secondary-fixed hover:bg-secondary-fixed-dim font-label-caption font-bold text-on-secondary-fixed cursor-pointer"
               >
                 ② 既存JAN重複検知
               </button>
               <button
                 type="button"
-                onClick={() => simulateScan('success_new')}
+                disabled
                 className="px-2.5 py-1.5 rounded-lg bg-primary-fixed hover:bg-primary-fixed-dim font-label-caption font-bold text-on-primary-fixed cursor-pointer"
               >
                 ③ 新規JAN読取成功
               </button>
               <button
                 type="button"
-                onClick={() => simulateScan('error')}
+                disabled
                 className="px-2.5 py-1.5 rounded-lg bg-error-container font-label-caption font-bold text-on-error-container cursor-pointer"
               >
                 ④ 読取エラー
@@ -235,27 +236,27 @@ export const ProductRegistrationPage: React.FC = () => {
           </div>
 
           {/* Dynamic Feedback Panels */}
-          {scanState === 'waiting' && !duplicateMaster && (
+          {!duplicateMaster && (
             <div className="p-space-sm rounded-xl bg-surface-container text-on-surface-variant font-body-sm flex items-center gap-2">
               <span className="material-symbols-outlined text-primary">sensors</span>
-              <span>スキャナー待機中：商品パッケージのJANコードを読み取ってください</span>
+              <span>{lookupLoading ? 'JANコードを照合中…' : '右のフォームにJANコードを入力してください。'}</span>
             </div>
           )}
 
-          {(scanState === 'duplicate' || duplicateMaster) && (
+          {duplicateMaster && (
             <div className="p-space-md rounded-xl bg-secondary-fixed/60 border border-secondary/30 flex flex-col gap-2">
               <div className="flex items-center gap-2 text-on-secondary-fixed font-body-sm font-bold">
                 <span className="material-symbols-outlined text-secondary">warning</span>
                 <span>既存のチェーン商品マスターを検出しました！</span>
               </div>
               <p className="font-label-caption text-on-secondary-container">
-                JAN: <strong>{duplicateMaster?.janCode || '4901234567890'}</strong>（
-                {duplicateMaster?.name || '国産牛肩ローススライス'}
+                JAN: <strong>{duplicateMaster.jan}</strong>（
+                {duplicateMaster.name}
                 ）は既に登録済みです。重複作成は不要です。
               </p>
               <Link
                 to={`/store/lots?jan=${encodeURIComponent(
-                  duplicateMaster?.janCode || '4901234567890'
+                  duplicateMaster.jan || ''
                 )}`}
                 className="w-full py-2 rounded-lg bg-secondary text-on-secondary font-body-sm font-bold text-center hover:bg-on-secondary-fixed-variant transition-colors"
               >
@@ -264,14 +265,14 @@ export const ProductRegistrationPage: React.FC = () => {
             </div>
           )}
 
-          {scanState === 'success_new' && !duplicateMaster && (
+          {false && scanState === 'success_new' && !duplicateMaster && (
             <div className="p-space-sm rounded-xl bg-tertiary-fixed/50 text-on-tertiary-fixed font-body-sm flex items-center gap-2 font-bold">
               <span className="material-symbols-outlined text-tertiary">check_circle</span>
               <span>未登録JANを認識しました。右フォームで詳細を確認して登録してください。</span>
             </div>
           )}
 
-          {scanState === 'error' && (
+          {false && scanState === 'error' && (
             <div className="p-space-sm rounded-xl bg-error-container text-on-error-container font-body-sm flex items-center gap-2 font-bold">
               <span className="material-symbols-outlined text-error">error</span>
               <span>バーコードを読み取れませんでした。ライト点灯または手入力をご利用ください。</span>
@@ -327,6 +328,10 @@ export const ProductRegistrationPage: React.FC = () => {
                 <option value="condiment">調味料・加工品</option>
               </select>
             </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-md">
+            <label className="font-label-badge text-on-surface font-bold">保存方法<select value={storage} onChange={(e) => setStorage(e.target.value as typeof storage)} className="block w-full bg-surface-container-low px-3 py-2.5 rounded-xl font-body-md"><option value="ambient">常温</option><option value="chilled">冷蔵</option><option value="frozen">冷凍</option></select></label>
+            <label className="font-label-badge text-on-surface font-bold">在庫単位<input value={stockUnit} onChange={(e) => setStockUnit(e.target.value)} className="block w-full bg-surface-container-low px-3 py-2.5 rounded-xl font-body-md" /></label>
           </div>
 
           <div className="flex flex-col gap-1">
@@ -424,7 +429,7 @@ export const ProductRegistrationPage: React.FC = () => {
           <div className="pt-space-md border-t border-surface-container flex flex-col sm:flex-row items-center justify-between gap-space-sm">
             <div className="flex items-center gap-1.5 font-label-caption text-on-surface-variant">
               <span className="material-symbols-outlined text-[16px] text-primary">cloud_done</span>
-              <span>登録内容はデモ用のブラウザ内に保存されます</span>
+              <span>登録内容はサーバーに保存されます</span>
             </div>
             <div className="flex items-center gap-space-sm w-full sm:w-auto">
               <Link
@@ -435,7 +440,7 @@ export const ProductRegistrationPage: React.FC = () => {
               </Link>
               <button
                 type="button"
-                disabled={!canRegister}
+                disabled={!canRegister || saving}
                 onClick={() => setConfirmModalOpen(true)}
                 className="w-1/2 sm:w-auto flex items-center justify-center gap-space-xs px-space-lg py-space-sm rounded-xl bg-primary hover:bg-primary-container text-on-primary font-body-sm font-bold shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -500,6 +505,7 @@ export const ProductRegistrationPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleConfirmRegister}
+                disabled={saving}
                 className="w-full py-space-sm px-space-md bg-primary hover:bg-primary-container text-on-primary font-body-sm font-bold rounded-xl shadow-md flex items-center justify-center gap-space-xs transition-all cursor-pointer"
               >
                 <span>マスター登録完了 ➔ S03 ロット・在庫管理へ直行</span>

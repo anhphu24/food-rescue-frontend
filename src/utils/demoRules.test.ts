@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { INITIAL_CUSTOMER_COUPONS, INITIAL_RECIPES, INITIAL_STORES } from '../data/seedData';
+import { couponToDisplay } from '../api/adapters';
+import type { Coupon, RecipeSet } from '../api/types';
 import {
   CUSTOMER_SCREENS,
   SCREENS,
   STORE_SCREENS,
   parseScreenIdFromHash,
 } from '../data/screens';
-import { calculateRecipeSetPricing } from './foodRescueLogic';
 
 test('all 17 screens are registered cleanly with canonical hash routes and aliases', () => {
   assert.equal(SCREENS.length, 17);
@@ -25,16 +25,18 @@ test('all 17 screens are registered cleanly with canonical hash routes and alias
   assert.equal(parseScreenIdFromHash(''), 'c01');
 });
 
-test('gyudon demo coupon totals match the current recipe data', () => {
-  const recipe = INITIAL_RECIPES.find((item) => item.id === 'recipe-gyudon');
-  const active = INITIAL_CUSTOMER_COUPONS.find((item) => item.id === 'cp-active-1');
-  assert.ok(recipe);
-  assert.ok(active);
-  const selected = recipe.ingredients.map((item) => item.id);
-  const pricing = calculateRecipeSetPricing(recipe.ingredients, selected, active.discountAmountYen, active.minItemsRequired);
-  assert.equal(pricing.shelfDiscountTotal, 702);
-  assert.equal(pricing.finalTotal, 602);
-  assert.equal(active.status, 'ACQUIRED');
-  assert.equal(active.items.length, 3);
-  assert.equal(INITIAL_STORES.length, 3);
+test('coupon display uses persisted recipe-set purchase snapshots', () => {
+  const coupon: Coupon = { token: '00000000-0000-0000-0000-000000000001', template_id: 3,
+    recipe_set_id: 8, branch_id: 2, chain_name: 'Test', branch_name: 'Shibuya',
+    title: 'Set coupon', terms: 'At cashier', discount_kind: 'yen', discount_value: '50.00',
+    issued_at: '2026-12-01T00:00:00Z', expires_at: '2026-12-07T00:00:00Z', status: 'ACQUIRED' };
+  const recipeSet: RecipeSet = { id: 8, customer_id: 4, branch_id: 2, recipe_id: 5,
+    created_at: '2026-12-01T00:00:00Z', items: [{ id: 9, lot_id: 10, quantity: 2,
+      product_name_snapshot: 'トマト', spec_snapshot: '2個', jan_snapshot: '4901234567894',
+      regular_price_snapshot: '250.00', sale_price_snapshot: '180.00', shelf_location_snapshot: '青果' }] };
+  const displayed = couponToDisplay(coupon, recipeSet);
+  assert.equal(displayed.items.length, 1);
+  assert.equal(displayed.items[0].name, 'トマト');
+  assert.equal(displayed.items[0].price, 180);
+  assert.equal(displayed.status, 'ACQUIRED');
 });

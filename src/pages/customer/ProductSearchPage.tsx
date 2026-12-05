@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import type { ProductCategory } from '../../types';
 import { filterAndSortStoreLots } from '../../utils/foodRescueLogic';
+import { productImageFallback } from '../../api/adapters';
 
 type CategoryPill = {
   id: ProductCategory | 'すべて';
@@ -20,7 +21,7 @@ const CATEGORY_PILLS: CategoryPill[] = [
 ];
 
 export const ProductSearchPage: React.FC = () => {
-  const { selectedStore, stores, selectStore, storeLots, setStoreModalOpen, searchDraft, setSearchDraft, applySearchRouteParams } = useApp();
+  const { selectedStore, stores, selectStore, storeLots, setStoreModalOpen, searchDraft, setSearchDraft, applySearchRouteParams, customerLoading, apiError } = useApp();
   const [searchParams] = useSearchParams();
   const location = useLocation();
   useEffect(() => {
@@ -110,7 +111,7 @@ export const ProductSearchPage: React.FC = () => {
               check_circle
             </span>
             <span>
-              ※ 表示中の商品価格・見切り割引・在庫状況は
+              ※ 表示中の商品価格・見切り割引は
               <strong>【{selectedStore.name}】の店頭限定情報</strong>
               です。別店舗の商品は混在していません（店舗間移動・他店受取不可）。
             </span>
@@ -123,7 +124,7 @@ export const ProductSearchPage: React.FC = () => {
               <div className="flex items-center justify-between mb-space-xs flex-wrap gap-2">
                 <span className="font-headline-md text-body-sm text-on-surface font-bold flex items-center gap-1">
                   <span className="material-symbols-outlined text-secondary text-[16px]">store</span>
-                  近隣他店の見切り品状況（リアルタイム参考）
+                  他店舗を選択
                 </span>
                 <span className="font-label-caption text-label-caption text-on-surface-variant">
                   ※他店舗の食材を選ぶ場合は店舗切替が必要です
@@ -145,7 +146,7 @@ export const ProductSearchPage: React.FC = () => {
                         {st.name}
                       </span>
                       <span className="font-label-caption text-label-caption text-on-surface-variant">
-                        レスキュー対象: {st.rescueCount}件該当 (徒歩{st.walkMinutes}分・切替可能)
+                        {st.address}（切替可能）
                       </span>
                     </div>
                     <span className="px-2 py-0.5 rounded bg-surface-container-highest text-on-surface font-label-badge text-label-badge">
@@ -343,7 +344,7 @@ export const ProductSearchPage: React.FC = () => {
                 </span>
               </div>
               <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-                店頭の気になる食材を選ぶと、AIがその食材を主役にした時短・簡単レシピと買い足し食材をご提案します。
+                食材を選ぶと、その食材を使う掲載レシピと買い足し食材を確認できます。
               </p>
             </div>
           </div>
@@ -360,7 +361,7 @@ export const ProductSearchPage: React.FC = () => {
           <div className="bg-surface-container-lowest rounded-2xl p-space-xl text-center flex flex-col items-center gap-space-sm shadow-sm">
             <span className="material-symbols-outlined text-[42px] text-outline">search_off</span>
             <p className="font-headline-md text-headline-md text-on-surface">
-              条件に一致する食材がありません
+              {customerLoading ? '食材を読み込み中…' : apiError || '条件に一致する食材がありません'}
             </p>
             <p className="font-body-sm text-body-sm text-on-surface-variant">
               検索キーワードやカテゴリーを変更するか、近隣の他店舗をご確認ください。
@@ -394,7 +395,7 @@ export const ProductSearchPage: React.FC = () => {
                     className="relative w-full aspect-[4/3] bg-surface-container overflow-hidden block"
                   >
                     <img
-                      src={lot.imageUrl}
+                      src={lot.imageUrl || productImageFallback}
                       alt={lot.productName}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
@@ -441,24 +442,14 @@ export const ProductSearchPage: React.FC = () => {
                       <div className="flex items-center gap-1 mb-1">
                         <span className="px-2 py-0.5 rounded bg-surface-container-highest text-primary font-label-caption text-label-caption font-bold flex items-center gap-0.5">
                           <span className="material-symbols-outlined text-[12px]">storefront</span>
-                          {selectedStore.name} 限定価格・在庫
+                          {selectedStore.name} の商品
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-1 mb-1">
                         <span className="font-label-caption text-label-caption text-secondary font-bold">
                           {lot.campaignTag || lot.category}
                         </span>
-                        <span
-                          className={`font-label-caption text-label-caption font-medium flex items-center gap-0.5 ${
-                            lot.stockQty <= 3 ? 'text-error' : 'text-on-surface-variant'
-                          }`}
-                        >
-                          {lot.stockQty <= 3 && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-error animate-ping" />
-                          )}
-                          残り約{lot.stockQty}
-                          {lot.stockUnit}
-                        </span>
+                        <span className="font-label-caption text-label-caption text-on-surface-variant">店頭で在庫をご確認ください</span>
                       </div>
                       <Link to={`/products/${lot.id}`}>
                         <h3 className="font-headline-md text-body-lg text-on-surface font-bold leading-tight group-hover:text-primary transition-colors">
@@ -487,7 +478,7 @@ export const ProductSearchPage: React.FC = () => {
                             ¥{lot.discountedPrice.toLocaleString()}
                           </span>
                           <span className="font-label-caption text-label-caption text-on-surface-variant ml-1">
-                            (税込 ¥{taxIncluded.toLocaleString()})
+                            (税込)
                           </span>
                         </div>
                         <div className="text-right">
@@ -503,8 +494,7 @@ export const ProductSearchPage: React.FC = () => {
                         </div>
                       </div>
                       <p className="font-label-caption text-label-caption text-on-surface-variant/80 mt-1">
-                        店頭参考在庫: 約{lot.stockQty}
-                        {lot.stockUnit} ※お取り置きはできません
+                        店頭で在庫をご確認ください。お取り置きはできません。
                       </p>
                     </div>
 
@@ -536,10 +526,10 @@ export const ProductSearchPage: React.FC = () => {
               店頭ショッピングの流れ
             </span>
             <h2 className="font-headline-md text-headline-md text-on-surface font-bold">
-              店舗で見つけた食材から、今夜の献立をAIが最短で組み立てます
+              店舗で見つけた食材からレシピを探しましょう
             </h2>
             <p className="font-body-md text-body-md text-on-surface-variant">
-              Food Rescueは店頭の棚にある値引き品・見切り品を手に取っていただくためのナビゲーションです。食材を選んで「この食材でレシピを探す」を押すと、店内にある他の買い足し推奨食材と調味料を自動で提案します。
+              Food Rescueでは、店舗の掲載食材から利用できるレシピと買い足し食材を確認できます。商品の在庫は店頭でお確かめください。
             </p>
           </div>
           <div className="grid grid-cols-3 gap-space-sm w-full md:w-auto flex-shrink-0">
@@ -559,7 +549,7 @@ export const ProductSearchPage: React.FC = () => {
                 2
               </div>
               <span className="font-body-sm text-body-sm font-bold text-on-surface">
-                AIレシピ生成
+                レシピを探す
               </span>
               <span className="font-label-caption text-label-caption text-on-surface-variant">
                 買い足しリスト確認

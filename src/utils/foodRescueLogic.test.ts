@@ -1,18 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { lotToDisplay, profileToDisplay } from '../api/adapters';
+import type { CustomerProfile, PublicLot } from '../api/types';
 import {
-  acquireCouponWithoutStockHold,
   calculateLotDiscountedPrice,
   calculateRecipeSetPricing,
   calculateTaxInclusivePrice,
   filterAndSortStoreLots,
   findMasterByJan,
   prioritizeStoresByAddress,
-  redeemCouponAtRegister,
   validateJanCode,
-  verifyCouponAtRegister,
 } from './foodRescueLogic';
-import type { CustomerCoupon, ProductMaster, RecipeIngredient, Store, StoreLot } from '../types';
+import type { ProductMaster, RecipeIngredient, Store, StoreLot } from '../types';
 
 const mockMasters: ProductMaster[] = [
   {
@@ -126,7 +125,7 @@ test('Tax inclusive and lot discount calculations match Japanese supermarket rou
   assert.equal(discFixed.savingsYen, 200);
 });
 
-test('C05: calculateRecipeSetPricing unlocks set coupon only when >= 3 items selected', () => {
+test('display pricing accepts a configured minimum without a global ingredient rule', () => {
   const ingredients: RecipeIngredient[] = [
     {
       id: 'i1',
@@ -171,63 +170,27 @@ test('C05: calculateRecipeSetPricing unlocks set coupon only when >= 3 items sel
   assert.equal(only2.finalTotal, 596);
 });
 
-test('TC-03: acquireCouponWithoutStockHold adds coupon without decrementing StoreLot stock', () => {
-  const coupon: CustomerCoupon = {
-    id: 'cp-1',
-    token: 'FR-2025-0849-5510',
-    title: '絶品おうち牛丼 3品まとめ買いセット割',
-    subtitle: '3品セット割',
-    storeId: 'store-shibuya',
-    storeName: 'ライフ 渋谷桜丘店',
-    discountAmountYen: 100,
-    minItemsRequired: 3,
-    items: [],
-    status: 'ACQUIRED',
-    acquiredAt: '本日 18:30',
-    validUntilLabel: '本日 21:00まで',
-    expiresAtIso: '2027-01-01T21:00:00Z',
-    imageUrl: '',
-    co2ReductionKg: 1.2,
-  };
-
-  const { coupons, lots } = acquireCouponWithoutStockHold([], coupon, mockLots);
-  assert.equal(coupons.length, 1);
-  assert.equal(lots[0].stockQty, 3); // Strictly unchanged!
+test('public lot adapter does not fabricate stock quantity', () => {
+  const lot: PublicLot = { id: 7, branch_id: 2, regular_price: '250.00', sale_price: '180.00',
+    expiry_date: '2026-12-31', date_kind: 'best_before', availability: 'CURRENTLY_LISTED',
+    product: { id: 9, chain_id: 1, name: 'トマト', description: '', category: '野菜', jan: null,
+      storage: 'ambient', allergens: [], spec: null, net_weight_grams: '200.00', images: [] } };
+  const displayed = lotToDisplay(lot);
+  assert.equal(displayed.productName, 'トマト');
+  assert.equal(displayed.discountedPrice, 180);
+  assert.equal(displayed.stockQty, 0);
+  assert.equal(displayed.storeId, '2');
 });
 
-test('TC-04 & TC-05: S05 POS verification rejects wrong store and prevents double redemption', () => {
-  const activeCoupon: CustomerCoupon = {
-    id: 'cp-1',
-    token: 'FR-2025-0849-5510',
-    title: '絶品おうち牛丼 3品まとめ買いセット割',
-    subtitle: '3品セット割',
-    storeId: 'store-shibuya',
-    storeName: 'ライフ 渋谷桜丘店',
-    discountAmountYen: 100,
-    minItemsRequired: 3,
-    items: [],
-    status: 'ACQUIRED',
-    acquiredAt: '本日 18:30',
-    validUntilLabel: '本日 21:00まで',
-    expiresAtIso: '2027-01-01T21:00:00Z',
-    imageUrl: '',
-    co2ReductionKg: 1.2,
-  };
-
-  // Wrong store check
-  const wrongStore = verifyCouponAtRegister([activeCoupon], 'FR-2025-0849-5510', 'store-ebisu', '2026-11-24T12:00:00Z');
-  assert.equal(wrongStore.ok, false);
-  assert.equal(wrongStore.status, 'WRONG_STORE');
-
-  // Redeem at correct store
-  const firstRedeem = redeemCouponAtRegister([activeCoupon], 'FR-2025-0849-5510', 'store-shibuya', true, '2026-11-24T12:00:00Z');
-  assert.equal(firstRedeem.result.ok, true);
-  assert.equal(firstRedeem.updatedCoupons[0].status, 'USED');
-
-  // Double redemption attempt must fail
-  const secondRedeem = redeemCouponAtRegister(firstRedeem.updatedCoupons, 'FR-2025-0849-5510', 'store-shibuya', true, '2026-11-24T12:05:00Z');
-  assert.equal(secondRedeem.result.ok, false);
-  assert.equal(secondRedeem.result.status, 'ALREADY_USED');
+test('customer profile adapter clears fields absent from the current account', () => {
+  const profile: CustomerProfile = { id: 4, family: '佐藤', given: '花子', family_kana: '', given_kana: '',
+    email: 'hanako@example.test', gender: '', role: 'customer', shopping_postal_code: null,
+    shopping_prefecture: null, shopping_city: null, shopping_street: null, prioritize_nearby: false };
+  const displayed = profileToDisplay(profile);
+  assert.equal(displayed.name, '佐藤 花子');
+  assert.equal(displayed.address.building, '');
+  assert.equal(displayed.address.label, '');
+  assert.equal(displayed.email, 'hanako@example.test');
 });
 
 test('TC-01 & TC-02: filterAndSortStoreLots strictly scopes lots to selected store', () => {

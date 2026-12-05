@@ -1,9 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { IMAGES } from '../../data/seedData';
+import { productImageFallback } from '../../api/adapters';
 import type { ProductCategory, ProductMaster } from '../../types';
 import { calculateTaxInclusivePrice, findMasterByJan, validateJanCode } from '../../utils/foodRescueLogic';
+import { api, type StaffProduct } from '../../api/services';
+import { ApiError } from '../../api/client';
+import { useStoreAccess } from '../../layouts/StoreLayout';
 
 const CATEGORY_MAP: Record<ProductMaster['categoryCode'], ProductCategory> = {
   meat: '精肉',
@@ -15,7 +18,43 @@ const CATEGORY_MAP: Record<ProductMaster['categoryCode'], ProductCategory> = {
 };
 
 export const ProductMasterPage: React.FC = () => {
-  const { productMasters, addProductMaster } = useApp();
+  const { selectedStore } = useApp();
+  const { chainRole } = useStoreAccess();
+  const canManage = chainRole === 'manager' || chainRole === 'editor';
+  const [serverProducts, setServerProducts] = useState<StaffProduct[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const productMasters = useMemo<ProductMaster[]>(() => serverProducts.map((item) => {
+    const categoryCode = (Object.keys(CATEGORY_MAP).find((key) => CATEGORY_MAP[key as ProductMaster['categoryCode']] === item.category) || 'processed') as ProductMaster['categoryCode'];
+    const base = Number(item.default_price_ex_tax || 0);
+    const tax = Number(item.tax_rate_percent || 8) === 10 ? 10 : 8;
+    return { id: String(item.id), janCode: item.jan || '', name: item.name, spec: item.spec || '', origin: item.origin || '',
+      category: item.category as ProductCategory, categoryCode, standardPriceExclTax: base,
+      standardPriceInclTax: calculateTaxInclusivePrice(base, tax), taxRate: tax,
+      aiRole: (item.default_recipe_role === 'sub' || item.default_recipe_role === 'seasoning' ? item.default_recipe_role : 'main'),
+      imageUrl: productImageFallback, description: item.description, activeLotCount: 0, status: item.active ? 'active' : 'inactive' };
+  }), [serverProducts]);
+
+  useEffect(() => {
+    if (!selectedStore.id) { setLoading(false); return; }
+    let live = true;
+    setLoading(true); setError(''); setServerProducts([]);
+    const load = async () => {
+      try {
+        const items: StaffProduct[] = [];
+        for (let page = 1; page <= 50; page++) {
+          const result = await api.products.list(selectedStore.id, { page, page_size: 100 });
+          items.push(...result.results);
+          if (!result.next) break;
+        }
+        if (live) setServerProducts(items);
+      } catch (cause) { if (live) setError(cause instanceof ApiError ? cause.message : '商品一覧を取得できません。'); }
+      finally { if (live) setLoading(false); }
+    };
+    void load();
+    return () => { live = false; };
+  }, [selectedStore.id]);
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<string>('すべて');
   const [modalOpen, setModalOpen] = useState(false);
@@ -26,14 +65,16 @@ export const ProductMasterPage: React.FC = () => {
   const [name, setName] = useState('');
   const [spec, setSpec] = useState('');
   const [origin, setOrigin] = useState('');
-  const [priceExcl, setPriceExcl] = useState('780');
+  const [priceExcl, setPriceExcl] = useState('');
+  const [storage, setStorage] = useState<'ambient' | 'chilled' | 'frozen'>('chilled');
+  const [stockUnit, setStockUnit] = useState('個');
   const [taxRate, setTaxRate] = useState<8 | 10>(8);
   const [aiRole, setAiRole] = useState<ProductMaster['aiRole']>('main');
   const [notes, setNotes] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const janValidation = useMemo(() => validateJanCode(janCode), [janCode]);
   const duplicateMaster = useMemo(() => findMasterByJan(productMasters, janCode), [productMasters, janCode]);
-  const canSaveMaster = janValidation.valid && !duplicateMaster && !!name.trim() && Number(priceExcl) > 0;
+  const canSaveMaster = canManage && janValidation.valid && !duplicateMaster && !!name.trim() && !!stockUnit.trim() && Number(priceExcl) >= 0 && priceExcl.trim() !== '';
 
   const filteredMasters = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -44,35 +85,22 @@ export const ProductMasterPage: React.FC = () => {
     });
   }, [productMasters, search, catFilter]);
 
-  const handleSaveMaster = () => {
-    if (!canSaveMaster) return;
-    const excl = Number(priceExcl);
-    const newMaster: ProductMaster = {
-      id: `prod-${Date.now()}`,
-      janCode: janValidation.cleaned,
-      name: name.trim(),
-      spec: spec.trim() || '1パック',
-      origin: origin.trim() || '国産',
-      category: CATEGORY_MAP[categoryCode],
-      categoryCode,
-      standardPriceExclTax: excl,
-      standardPriceInclTax: calculateTaxInclusivePrice(excl, taxRate),
-      taxRate,
-      aiRole,
-      imageUrl: IMAGES.beefMaster,
-      description: notes.trim(),
-      activeLotCount: 0,
-      status: 'active',
-    };
-    addProductMaster(newMaster);
-    setModalOpen(false);
-    setJanCode('');
-    setName('');
-    setSpec('');
-    setOrigin('');
-    setNotes('');
-    setToast(`商品マスター「${newMaster.name}」を登録しました`);
-    setTimeout(() => setToast(null), 2800);
+  const handleSaveMaster = async () => {
+    if (!canSaveMaster || saving) return;
+    setSaving(true); setError('');
+    try {
+      const created = await api.products.create(selectedStore.id, {
+        name: name.trim(), jan: janValidation.cleaned, category: CATEGORY_MAP[categoryCode],
+        storage, stock_unit: stockUnit.trim(), spec: spec.trim(), origin: origin.trim(),
+        default_price_ex_tax: priceExcl, tax_rate_percent: String(taxRate),
+        default_recipe_role: aiRole, description: notes.trim(),
+      });
+      setServerProducts((previous) => [created, ...previous]);
+      setModalOpen(false); setJanCode(''); setName(''); setSpec(''); setOrigin(''); setNotes('');
+      setToast(`商品マスター「${created.name}」を登録しました`);
+      setTimeout(() => setToast(null), 2800);
+    } catch (cause) { setError(cause instanceof ApiError ? cause.message : '商品を登録できません。'); }
+    finally { setSaving(false); }
   };
 
   return (
@@ -85,11 +113,11 @@ export const ProductMasterPage: React.FC = () => {
               商品マスター管理（チェーン共通カタログ）
             </h1>
             <span className="font-label-badge bg-primary/10 text-primary px-2.5 py-0.5 rounded-full">
-              全 {productMasters.length} SKU 登録済
+              全 {serverProducts.length} SKU 登録済
             </span>
           </div>
           <p className="font-body-sm text-on-surface-variant mt-1">
-            恒久的な商品基本情報（JANコード・標準価格・AI献立ロール）を管理します。賞味期限や見切り割引率はS03ロット管理で設定します。
+            商品基本情報（JANコード・標準価格・レシピでの役割）を管理します。賞味期限や販売価格はロット管理で設定します。
           </p>
         </div>
 
@@ -103,8 +131,9 @@ export const ProductMasterPage: React.FC = () => {
           </Link>
           <button
             type="button"
+            disabled={!canManage}
             onClick={() => setModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-space-md py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-body-sm font-bold transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-space-md py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-body-sm font-bold transition-colors cursor-pointer disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-[18px] text-primary">add</span>
             <span>クイック追加</span>
@@ -118,6 +147,10 @@ export const ProductMasterPage: React.FC = () => {
           <span>{toast}</span>
         </div>
       )}
+      {loading && <p role="status" className="font-body-sm text-on-surface-variant">商品一覧を読み込み中…</p>}
+      {error && <p role="alert" className="bg-error-container text-on-error-container p-space-sm rounded-xl">{error}</p>}
+      {!loading && !error && !productMasters.length && <p className="font-body-sm text-on-surface-variant">登録された商品がありません。</p>}
+      {!canManage && <p className="font-body-sm text-on-surface-variant">商品マスターの登録にはチェーン管理権限が必要です。</p>}
 
       {/* Search & Category Filter Strip */}
       <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-space-sm">
@@ -198,10 +231,10 @@ export const ProductMasterPage: React.FC = () => {
                   </td>
                   <td className="py-3.5 px-4">
                     <div className="font-label-numeric-md font-bold text-on-surface">
-                      ¥{m.standardPriceInclTax.toLocaleString()}
+                      {serverProducts.find((p) => String(p.id) === m.id)?.default_price_ex_tax === null ? '—' : `¥${m.standardPriceInclTax.toLocaleString()}`}
                     </div>
                     <div className="font-label-caption text-outline">
-                      税抜 ¥{m.standardPriceExclTax.toLocaleString()} ({m.taxRate}%)
+                      {serverProducts.find((p) => String(p.id) === m.id)?.default_price_ex_tax === null ? '標準価格未設定' : `税抜 ¥${m.standardPriceExclTax.toLocaleString()} (${m.taxRate}%)`}
                     </div>
                   </td>
                   <td className="py-3.5 px-4">
@@ -224,9 +257,9 @@ export const ProductMasterPage: React.FC = () => {
                   </td>
                   <td className="py-3.5 px-4 text-center">
                     <span className="font-label-numeric-md font-bold text-primary">
-                      {m.activeLotCount}
+                      —
                     </span>
-                    <span className="text-[11px] text-on-surface-variant ml-0.5">件</span>
+                    <span className="text-[11px] text-on-surface-variant ml-0.5">ロット一覧で確認</span>
                   </td>
                   <td className="py-3.5 px-4 text-right">
                     <div className="inline-flex items-center gap-1">
@@ -309,10 +342,10 @@ export const ProductMasterPage: React.FC = () => {
                     />
                     <button
                       type="button"
-                      onClick={() => setJanCode('4902345678998')}
+                      disabled
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-primary font-label-caption font-bold px-2 py-1 rounded bg-surface-container cursor-pointer"
                     >
-                      POS読込
+                      POS読込不可
                     </button>
                   </div>
                   {janCode && !janValidation.valid && <span className="text-error text-xs">{janValidation.reason}</span>}
@@ -337,6 +370,15 @@ export const ProductMasterPage: React.FC = () => {
                     <option value="condiment">調味料・スパイス</option>
                   </select>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+                <label className="font-label-badge text-on-surface font-bold">保存方法
+                  <select value={storage} onChange={(e) => setStorage(e.target.value as typeof storage)} className="block w-full bg-surface-container-low px-space-sm py-2 rounded-xl font-body-md"><option value="ambient">常温</option><option value="chilled">冷蔵</option><option value="frozen">冷凍</option></select>
+                </label>
+                <label className="font-label-badge text-on-surface font-bold">在庫単位
+                  <input value={stockUnit} onChange={(e) => setStockUnit(e.target.value)} className="block w-full bg-surface-container-low px-space-sm py-2 rounded-xl font-body-md" />
+                </label>
               </div>
 
               <div className="flex flex-col gap-1">
@@ -466,7 +508,7 @@ export const ProductMasterPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleSaveMaster}
-                disabled={!canSaveMaster}
+                disabled={!canSaveMaster || saving}
                 className="flex items-center gap-space-xs bg-primary hover:bg-primary-container text-on-primary px-space-lg py-space-sm rounded-xl font-body-sm font-bold shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <span className="material-symbols-outlined text-[18px]">check_circle</span>

@@ -1,14 +1,59 @@
-import React, { Suspense, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import React, { Suspense, useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useNavigate, useOutletContext } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { api, type Membership } from '../api/services';
 import { StoreSwitchModal } from '../components/StoreSwitchModal';
 import { PageLoading } from '../components/PageLoading';
 import { PageScrollRestoration } from '../components/PageScrollRestoration';
 
+export interface StoreAccess {
+  role: 'manager' | 'editor' | 'staff';
+  chainRole: 'manager' | 'editor' | 'staff' | null;
+  membership: Membership;
+}
+
+export const useStoreAccess = () => useOutletContext<StoreAccess>();
+
 export const StoreLayout: React.FC = () => {
-  const { selectedStore, storeModalOpen, setStoreModalOpen } = useApp();
+  const { selectedStore, selectStore, session, authReady, storeModalOpen, setStoreModalOpen } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [access, setAccess] = useState<StoreAccess | null>(null);
+  const [accessLoading, setAccessLoading] = useState(true);
+  const [accessError, setAccessError] = useState('');
   const navigate = useNavigate();
+
+  const allowedIds = session?.branches.map((branch) => String(branch.id)) || [];
+  useEffect(() => {
+    if (!authReady || !session || session.profile?.role !== 'shop') return;
+    if (allowedIds.length && !allowedIds.includes(selectedStore.id)) selectStore(allowedIds[0]);
+  }, [authReady, session, selectedStore.id, selectStore, allowedIds.join(',')]);
+
+  useEffect(() => {
+    if (!authReady || !session || session.profile?.role !== 'shop' || !allowedIds.includes(selectedStore.id)) {
+      setAccess(null); setAccessLoading(false); return;
+    }
+    let live = true;
+    setAccess(null); setAccessLoading(true); setAccessError('');
+    (async () => {
+      const rows: Membership[] = [];
+      let page = 1;
+      let next: string | null = null;
+      do {
+        const result = await api.branches.memberships(selectedStore.id, page++);
+        rows.push(...result.results);
+        next = result.next;
+      } while (next && page <= 50);
+      const mine = rows.filter((item) => item.user_id === session.user.id && item.active && item.permission_role);
+      const rank = { manager: 3, editor: 2, staff: 1 };
+      mine.sort((a, b) => rank[b.permission_role!] - rank[a.permission_role!]);
+      if (live) {
+        const membership = mine[0];
+        setAccess(membership ? { role: membership.permission_role!, chainRole: mine.find((item) => item.scope === 'chain')?.permission_role || null, membership } : null);
+      }
+    })().catch((error) => { if (live) setAccessError(error instanceof Error ? error.message : '権限を確認できません。'); })
+      .finally(() => { if (live) setAccessLoading(false); });
+    return () => { live = false; };
+  }, [authReady, session, selectedStore.id, allowedIds.join(',')]);
 
   const navItems = [
     { to: '/store', label: 'ダッシュボード', icon: 'dashboard', end: true },
@@ -18,6 +63,14 @@ export const StoreLayout: React.FC = () => {
     { to: '/store/register', label: 'レジ利用確認', icon: 'qr_code_scanner', end: false },
     { to: '/store/settings', label: '店舗設定・スタッフ', icon: 'settings', end: false },
   ];
+
+  if (!authReady || accessLoading || (session?.profile?.role === 'shop' && allowedIds.length && !allowedIds.includes(selectedStore.id))) {
+    return <PageLoading />;
+  }
+  if (!session) return <div className="min-h-screen bg-surface p-space-lg text-on-surface"><p>店舗管理画面へのログインが必要です。</p><Link className="text-primary underline" to="/auth">ログイン画面へ</Link></div>;
+  if (session.profile?.role !== 'shop' || !allowedIds.length || !access) {
+    return <div className="min-h-screen bg-surface p-space-lg text-on-surface" role="alert"><p>{accessError || 'この店舗を利用する権限がありません。'}</p><Link className="text-primary underline" to="/">お客様画面へ</Link></div>;
+  }
 
   const SidebarContent = (
     <>
@@ -81,10 +134,10 @@ export const StoreLayout: React.FC = () => {
           </div>
           <div className="flex flex-col min-w-0 flex-1">
             <span className="font-body-sm text-body-sm text-on-surface font-bold truncate">
-              田中 健一
+              {session.user.username}
             </span>
             <span className="font-label-caption text-label-caption text-on-surface-variant truncate">
-              店長・店舗管理者
+              {access.role === 'manager' ? '店舗管理者' : access.role === 'editor' ? '商品・在庫担当' : 'レジ担当'}
             </span>
           </div>
         </div>
@@ -159,7 +212,7 @@ export const StoreLayout: React.FC = () => {
               <div className="hidden xl:flex items-center gap-space-xs bg-surface-container-lowest px-space-sm py-space-xs rounded-full shadow-[0_1px_4px_rgba(0,0,0,0.02)]">
                 <span className="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
                 <span className="font-label-badge text-label-badge text-on-surface-variant">
-                  DEMO ONLY · POS未接続
+                  店頭で手動確認 · POS未接続
                 </span>
               </div>
             </div>
@@ -180,7 +233,7 @@ export const StoreLayout: React.FC = () => {
                 <span className="absolute top-1 right-1 w-2 h-2 bg-secondary rounded-full"></span>
               </button>
 
-              <button
+              {access.role !== 'staff' && <button
                 type="button"
                 onClick={() => navigate('/store/lots')}
                 className="flex items-center gap-space-xs bg-primary hover:bg-primary-container text-on-primary px-space-sm sm:px-space-md py-space-xs rounded-xl font-body-sm text-body-sm font-bold shadow-[0_2px_8px_rgba(0,105,72,0.2)] transition-colors cursor-pointer"
@@ -188,7 +241,7 @@ export const StoreLayout: React.FC = () => {
                 <span className="material-symbols-outlined text-[18px]">add_circle</span>
                 <span className="hidden sm:inline">+ 見切り品・ロット登録</span>
                 <span className="sm:hidden">ロット登録</span>
-              </button>
+              </button>}
 
               <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-on-primary text-[18px]">person</span>
@@ -199,13 +252,13 @@ export const StoreLayout: React.FC = () => {
 
         <main className="relative pt-16 w-full bg-surface min-h-screen">
           <Suspense fallback={<PageLoading />}>
-            <Outlet />
+            <Outlet context={access} />
             <PageScrollRestoration />
           </Suspense>
         </main>
       </div>
 
-      <StoreSwitchModal open={storeModalOpen} onClose={() => setStoreModalOpen(false)} />
+      <StoreSwitchModal open={storeModalOpen} onClose={() => setStoreModalOpen(false)} allowedIds={allowedIds} />
     </div>
   );
 };

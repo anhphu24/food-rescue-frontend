@@ -92,6 +92,7 @@ export interface RecipeIngredient {
   checkedByDefault?: boolean;
   stockStatus?: string;
   janCode?: string;
+  expiryDate?: string;
 }
 
 export interface RecipeStep {
@@ -124,6 +125,8 @@ export interface Recipe {
 export type CouponStatus = 'ACQUIRED' | 'USED' | 'EXPIRED';
 
 export interface CustomerCoupon {
+  discountKind?: 'yen' | 'percent';
+  discountValue?: number;
   id: string;
   token: string;
   title: string;

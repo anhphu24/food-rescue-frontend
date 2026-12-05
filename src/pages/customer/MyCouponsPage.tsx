@@ -2,12 +2,12 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import type { CustomerCoupon } from '../../types';
-import { BarcodeSvg } from '../../components/BarcodeSvg';
+import { productImageFallback } from '../../api/adapters';
 
 type CouponTab = 'ACQUIRED' | 'USED' | 'EXPIRED';
 
 export const MyCouponsPage: React.FC = () => {
-  const { coupons, selectedStore, setStoreModalOpen } = useApp();
+  const { coupons, selectedStore, setStoreModalOpen, authReady, session, apiError } = useApp();
   const [activeTab, setActiveTab] = useState<CouponTab>('ACQUIRED');
   const [modalCoupon, setModalCoupon] = useState<CustomerCoupon | null>(null);
 
@@ -25,16 +25,11 @@ export const MyCouponsPage: React.FC = () => {
     [coupons, activeTab]
   );
 
-  const totalActiveSavings = useMemo(
-    () =>
-      coupons
-        .filter((c) => c.status === 'ACQUIRED')
-        .reduce((acc, c) => acc + c.discountAmountYen, 0),
-    [coupons]
-  );
-
+  if (!authReady) return <div role="status" className="p-space-lg">クーポンを確認中…</div>;
+  if (!session || session.profile?.role !== 'customer') return <div role="status" className="p-space-lg">マイクーポンを見るには<Link to="/auth" className="text-primary underline">ログイン</Link>してください。</div>;
   return (
     <div className="w-full max-w-6xl mx-auto px-margin-mobile lg:px-margin py-space-lg flex flex-col gap-space-lg">
+      {apiError && <p role="alert" className="text-error">{apiError}</p>}
       {/* Header & Store Capsule */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-space-md">
         <div>
@@ -45,7 +40,7 @@ export const MyCouponsPage: React.FC = () => {
             マイクーポン
           </h1>
           <p className="font-body-sm text-body-sm text-on-surface-variant">
-            取得済みのセット割クーポンを店頭レジでバーコード提示してご利用いただけます。
+            取得済みのセット割クーポン番号を店頭レジで提示してご利用いただけます。
           </p>
         </div>
 
@@ -68,7 +63,7 @@ export const MyCouponsPage: React.FC = () => {
           </span>
           <div>
             <span className="font-body-md font-bold text-on-secondary-fixed block">
-              お会計前にバーコード画面をご提示ください
+              お会計前にクーポン番号をご提示ください
             </span>
             <p className="font-body-sm text-on-secondary-container mt-0.5">
               店舗を切り替えても他店舗の取得済みクーポンは消えません。各クーポンに記載された「対象店舗」の店頭レジで、対象商品をカゴに入れてご提示ください。
@@ -79,10 +74,10 @@ export const MyCouponsPage: React.FC = () => {
         <div className="lg:col-span-4 bg-primary text-on-primary rounded-2xl p-space-md shadow-sm flex items-center justify-between">
           <div>
             <span className="font-label-caption text-primary-fixed block">
-              利用可能クーポンの合計割引額
+              利用可能クーポン
             </span>
             <div className="font-headline-xl font-label-numeric-lg">
-              ¥{totalActiveSavings.toLocaleString()}
+              {counts.ACQUIRED}件
             </div>
           </div>
           <div className="w-12 h-12 rounded-xl bg-on-primary/15 flex items-center justify-center">
@@ -136,7 +131,7 @@ export const MyCouponsPage: React.FC = () => {
             to="/ai-recipes"
             className="mt-2 px-space-lg py-2.5 rounded-xl bg-primary text-on-primary font-body-sm font-bold"
           >
-            AIレシピからクーポンを探す
+            レシピからクーポンを探す
           </Link>
         </div>
       ) : (
@@ -157,7 +152,7 @@ export const MyCouponsPage: React.FC = () => {
                   <div className="flex items-start gap-space-md min-w-0">
                     <div className="w-24 h-24 rounded-xl overflow-hidden bg-surface-container shrink-0 relative">
                       <img
-                        src={cp.imageUrl}
+                        src={cp.imageUrl || productImageFallback}
                         alt={cp.title}
                         className="w-full h-full object-cover"
                       />
@@ -205,7 +200,7 @@ export const MyCouponsPage: React.FC = () => {
                           <span className="material-symbols-outlined text-[14px]">schedule</span>
                           {cp.validUntilLabel}
                         </span>
-                        <span>必須点数: {cp.minItemsRequired}点同時購入</span>
+                        <span>購入条件はクーポン詳細をご確認ください</span>
                         {cp.txNumber && <span>伝票番号: {cp.txNumber}</span>}
                       </div>
                     </div>
@@ -218,7 +213,7 @@ export const MyCouponsPage: React.FC = () => {
                         レジにて即時値引き
                       </span>
                       <span className="font-headline-xl text-secondary font-label-numeric-lg">
-                        ¥{cp.discountAmountYen}
+                        {cp.discountKind === 'percent' ? `${cp.discountValue}%` : `¥${cp.discountValue ?? cp.discountAmountYen}`}
                         <span className="text-body-sm font-bold ml-0.5">引</span>
                       </span>
                     </div>
@@ -298,9 +293,9 @@ export const MyCouponsPage: React.FC = () => {
             <h3 className="font-headline-md text-on-surface">{modalCoupon.title}</h3>
             <div className="w-full bg-surface-container-low rounded-xl p-space-md flex flex-col items-center gap-2">
               <span className="font-headline-lg text-secondary font-label-numeric-lg">
-                ¥{modalCoupon.discountAmountYen} 引き
+                {modalCoupon.discountKind === 'percent' ? `${modalCoupon.discountValue}%` : `¥${modalCoupon.discountValue ?? modalCoupon.discountAmountYen}`} 引き
               </span>
-              <BarcodeSvg code={modalCoupon.token} height={82} />
+              <span className="font-mono font-bold text-on-surface break-all text-center select-all">{modalCoupon.token}</span>
               <span className="font-label-numeric-md tracking-widest text-on-surface">
                 {modalCoupon.token}
               </span>

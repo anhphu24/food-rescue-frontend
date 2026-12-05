@@ -1,106 +1,124 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { verifyCouponAtRegister } from '../../utils/foodRescueLogic';
+import { api, type CouponVerification, type Redemption } from '../../api/services';
+import { ApiError } from '../../api/client';
+
+type PurchaseLine = { checked: boolean; quantity: string; price: string };
+
+function cents(value: string): bigint | null {
+  if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return null;
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
+}
+
+function discountFor(verification: CouponVerification, lines: PurchaseLine[]): string | null {
+  let subtotal = 0n;
+  for (const [index, item] of verification.expected_items.entries()) {
+    const line = lines[index];
+    if (!line?.checked) continue;
+    const quantity = Number(line.quantity);
+    const price = cents(line.price);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > item.selected_quantity || price === null) return null;
+    if (item.eligible) subtotal += BigInt(quantity) * price;
+  }
+  const value = cents(verification.coupon.discount_value);
+  if (!subtotal || value === null) return null;
+  const raw = verification.coupon.discount_kind === 'percent' ? subtotal * value / 10000n : value;
+  return String((raw < subtotal ? raw : subtotal) / 100n);
+}
 
 export const RegisterVerificationPage: React.FC = () => {
-  const { coupons, selectedStore, redeemCoupon } = useApp();
+  const { selectedStore, session } = useApp();
   const [searchParams] = useSearchParams();
-
-  const initialToken = searchParams.get('token') || 'FR-2025-0849-5510';
-  const [tokenInput, setTokenInput] = useState(initialToken);
-  const [lookedUpToken, setLookedUpToken] = useState(initialToken);
-  const [checks, setChecks] = useState<boolean[]>([]);
-  const [redeemedTx, setRedeemedTx] = useState<{ txNumber: string; discount: number } | null>(null);
-  const [callHelpToast, setCallHelpToast] = useState(false);
+  const [tokenInput, setTokenInput] = useState(searchParams.get('token') || '');
+  const [verification, setVerification] = useState<CouponVerification | null>(null);
+  const [lines, setLines] = useState<PurchaseLine[]>([]);
+  const [redeemedTx, setRedeemedTx] = useState<Redemption | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState<{
+    branch: string; token: string; request_key: string; applied_discount_amount: string;
+    verified_at: string; items: Array<{recipe_set_item_id: number; verified_quantity: number; confirmed_unit_price: string}>;
+  } | null>(null);
 
   useEffect(() => {
-    setChecks([]);
+    setVerification(null);
+    setLines([]);
     setRedeemedTx(null);
+    setPending(null);
+    setError('');
   }, [selectedStore.id]);
 
-  const verification = useMemo(
-    () => verifyCouponAtRegister(coupons, lookedUpToken, selectedStore.id),
-    [coupons, lookedUpToken, selectedStore.id]
-  );
+  const displayCoupon = verification?.coupon;
+  const checklistItems = verification?.expected_items ?? [];
+  const discount = useMemo(() => verification ? discountFor(verification, lines) : null, [verification, lines]);
+  const allChecked = Boolean(verification && discount !== null && !loading && checklistItems.every((item, index) =>
+    !item.required || (lines[index]?.checked && Number(lines[index].quantity) >= item.required_quantity)
+  ));
+  const missingNums = checklistItems.map((item, index) => !item.required || lines[index]?.checked ? '' : String(index + 1)).filter(Boolean).join(' ');
 
-  const displayCoupon = verification.coupon;
-  const checklistItems = displayCoupon?.items ?? [];
-  const tokenMatchesLookup = tokenInput.trim().toUpperCase() === lookedUpToken.trim().toUpperCase();
-  const allChecked =
-    verification.ok && tokenMatchesLookup && checklistItems.length > 0 &&
-    checklistItems.every((_, index) => checks[index] === true);
-  const missingNums = checklistItems
-    .map((_, index) => checks[index] ? '' : (['①', '②', '③', '④'][index] ?? String(index + 1)))
-    .filter(Boolean)
-    .join(' ');
-
-  const handleLookup = (e?: React.FormEvent) => {
+  const handleLookup = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setRedeemedTx(null);
-    setLookedUpToken(tokenInput.trim());
-    setChecks([]);
-  };
-
-  const simulatePreset = (code: string) => {
-    setRedeemedTx(null);
-    setTokenInput(code);
-    setLookedUpToken(code);
-    setChecks([]);
+    setVerification(null);
+    setLines([]);
+    setPending(null);
+    setError('');
+    if (!tokenInput.trim()) { setError('クーポンコードを入力してください。'); return; }
+    setLoading(true);
+    try {
+      const result = await api.coupons.verify(selectedStore.id, tokenInput.trim());
+      setVerification(result);
+      setLines(result.expected_items.map((item) => ({ checked: item.required, quantity: String(item.required ? item.required_quantity : item.selected_quantity), price: '' })));
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : '照会できませんでした。');
+    } finally { setLoading(false); }
   };
 
   const handleReset = () => {
     setRedeemedTx(null);
-    setTokenInput('FR-2025-0849-5510');
-    setLookedUpToken('FR-2025-0849-5510');
-    setChecks([]);
+    setTokenInput('');
+    setVerification(null);
+    setLines([]);
+    setPending(null);
+    setError('');
   };
 
-  const handleCommitRedeem = () => {
-    if (!verification.ok || !allChecked) return;
-    const { result, txNumber } = redeemCoupon(lookedUpToken, allChecked);
-    if (result.ok && txNumber) {
-      setRedeemedTx({
-        txNumber,
-        discount: result.coupon?.discountAmountYen || 100,
-      });
-    }
+  const updateLine = (index: number, patch: Partial<PurchaseLine>) => {
+    setPending(null);
+    setLines((current) => current.map((line, i) => i === index ? { ...line, ...patch } : line));
   };
 
-  const badgeStyle = (() => {
-    switch (verification.status) {
-      case 'VALID':
-        return {
-          cls: 'bg-tertiary-fixed text-on-tertiary-fixed',
-          icon: 'check_circle',
-          text: '有効・利用可能',
-        };
-      case 'ALREADY_USED':
-        return {
-          cls: 'bg-error-container text-on-error-container',
-          icon: 'cancel',
-          text: '重複利用エラー（使用済み）',
-        };
-      case 'EXPIRED':
-        return {
-          cls: 'bg-secondary-fixed text-on-secondary-fixed',
-          icon: 'schedule',
-          text: '有効期限切れエラー',
-        };
-      case 'WRONG_STORE':
-        return {
-          cls: 'bg-surface-variant text-on-surface-variant',
-          icon: 'store',
-          text: '対象店舗違いエラー',
-        };
-      default:
-        return {
-          cls: 'bg-error-container text-on-error-container',
-          icon: 'error',
-          text: '該当クーポンなし',
-        };
-    }
-  })();
+  const handleCommitRedeem = async () => {
+    if (!verification || !allChecked || discount === null) return;
+    const token = verification.coupon.token;
+    const items = checklistItems.flatMap((item, index) => lines[index]?.checked ? [{
+      recipe_set_item_id: item.recipe_set_item_id,
+      verified_quantity: Number(lines[index].quantity), confirmed_unit_price: lines[index].price,
+    }] : []);
+    const body = pending && pending.branch === selectedStore.id && pending.token === token
+      && pending.applied_discount_amount === discount && JSON.stringify(pending.items) === JSON.stringify(items)
+      ? pending : { branch: selectedStore.id, token, request_key: crypto.randomUUID(),
+        applied_discount_amount: discount, verified_at: new Date().toISOString(), items };
+    setPending(body);
+    setLoading(true);
+    setError('');
+    try {
+      setRedeemedTx(await api.coupons.redeem(selectedStore.id, token, {
+        request_key: body.request_key,
+        applied_discount_amount: body.applied_discount_amount,
+        verified_at: body.verified_at,
+        items: body.items,
+      }));
+      setVerification(null);
+      setPending(null);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : '確定できませんでした。再試行してください。');
+    } finally { setLoading(false); }
+  };
+
+  const badgeStyle = { cls: 'bg-tertiary-fixed text-on-tertiary-fixed', icon: 'check_circle', text: '有効・利用可能' };
 
   return (
     <div className="p-space-md lg:p-space-lg max-w-7xl mx-auto w-full flex flex-col gap-space-lg">
@@ -114,23 +132,23 @@ export const RegisterVerificationPage: React.FC = () => {
               レジ・サービスカウンター専用
             </span>
             <span className="font-body-sm bg-surface-container text-on-surface-variant px-space-sm py-0.5 rounded font-label-numeric-md">
-              端末: REG-02（東口レジ）
+              店頭での手動確認
             </span>
           </div>
           <p className="font-body-md text-on-surface-variant">
-            お客様が提示されたスマートフォンのバーコードをスキャンするか、16桁のクーポンコードを手動入力してください。
+            お客様が提示されたクーポンコードを読み取るか、手動入力してください。
           </p>
         </div>
 
-        <div className="flex items-center gap-space-md shrink-0 bg-surface-container-low px-space-md py-space-sm rounded-xl">
-          <div className="flex flex-col">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-space-md min-w-0 w-full lg:w-auto bg-surface-container-low px-space-md py-space-sm rounded-xl">
+          <div className="flex flex-col min-w-0">
             <span className="font-label-caption text-on-surface-variant">現在対応店舗</span>
             <span className="font-body-md font-bold text-on-surface">{selectedStore.name}</span>
           </div>
-          <div className="h-8 w-px bg-outline-variant" />
-          <div className="flex flex-col">
+          <div className="hidden sm:block h-8 w-px bg-outline-variant" />
+          <div className="flex flex-col min-w-0">
             <span className="font-label-caption text-on-surface-variant">担当スタッフ</span>
-            <span className="font-body-md font-bold text-on-surface">田中 健一 (1042)</span>
+            <span className="font-body-md font-bold text-on-surface break-all">{session?.user.username || 'ログイン中のスタッフ'}</span>
           </div>
         </div>
       </div>
@@ -146,7 +164,7 @@ export const RegisterVerificationPage: React.FC = () => {
           </div>
           <div className="flex items-center gap-space-xs bg-tertiary/10 text-tertiary px-space-sm py-1 rounded-full font-body-sm">
             <span className="w-2.5 h-2.5 rounded-full bg-tertiary animate-pulse" />
-            <span>USB / Bluetooth スキャナー待機完了</span>
+            <span>コード入力待機中</span>
           </div>
         </div>
 
@@ -162,7 +180,7 @@ export const RegisterVerificationPage: React.FC = () => {
               type="text"
               value={tokenInput}
               onChange={(e) => setTokenInput(e.target.value)}
-              placeholder="クーポンコード入力 (例: FR-2025-0849-5510)"
+              placeholder="クーポンコード（UUID）"
               className="w-full pl-12 pr-space-md py-3.5 bg-surface-container-low text-on-surface rounded-xl font-label-numeric-lg focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary shadow-inner"
             />
           </div>
@@ -185,14 +203,15 @@ export const RegisterVerificationPage: React.FC = () => {
         <div className="bg-surface-container-low rounded-lg p-space-sm flex items-center justify-between text-on-surface-variant font-body-sm flex-wrap gap-2">
           <div className="flex items-center gap-space-sm">
             <span className="material-symbols-outlined text-[18px] text-primary">sensors</span>
-            <span>スキャナー照射で自動入力・自動照会されます (Enterキー送信対応)</span>
+            <span>キーボード入力対応スキャナーは Enter キーで照会できます</span>
           </div>
           <span className="font-label-caption text-outline">
-            POS端末モード: 連動照会プロトタイプ
+            POS連携はありません
           </span>
         </div>
       </div>
 
+      {error && <div role="alert" className="bg-error-container text-on-error-container rounded-xl p-space-md">{error}</div>}
       {/* Main Verification Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
         {/* Left Column (8 cols) */}
@@ -208,7 +227,7 @@ export const RegisterVerificationPage: React.FC = () => {
                 <div className="flex flex-col">
                   <span className="font-headline-md font-bold">クーポン適用を確定しました</span>
                   <span className="font-body-sm">
-                    デモ伝票番号: {redeemedTx.txNumber} / 値引き ¥{redeemedTx.discount} をブラウザ内に記録
+                    確認番号: {redeemedTx.id} / 値引き ¥{redeemedTx.applied_discount_amount} を記録
                   </span>
                 </div>
               </div>
@@ -232,16 +251,15 @@ export const RegisterVerificationPage: React.FC = () => {
                     {displayCoupon?.title || '該当するクーポンはありません'}
                   </h2>
                   <span className="font-body-sm text-on-surface-variant mt-0.5">
-                    コード: <strong className="font-label-numeric-md">{lookedUpToken}</strong>（
-                    {verification.message}）
+                    コード: <strong className="font-label-numeric-md">{verification?.coupon.token || tokenInput}</strong>
                   </span>
                 </div>
-                <span
+                {verification && <span
                   className={`${badgeStyle.cls} font-headline-md px-space-md py-1.5 rounded-xl flex items-center gap-1 shadow-sm self-start sm:self-center shrink-0`}
                 >
                   <span className="material-symbols-outlined text-[20px]">{badgeStyle.icon}</span>
                   <span>{badgeStyle.text}</span>
-                </span>
+                </span>}
               </div>
 
               {/* Discount Amount Callout Banner */}
@@ -254,7 +272,7 @@ export const RegisterVerificationPage: React.FC = () => {
                     <span className="font-label-caption text-on-surface-variant font-bold">
                       レジ値引き適用内容
                     </span>
-                    <span className="font-body-sm text-on-surface">合計会計小計より即時値引き</span>
+                    <span className="font-body-sm text-on-surface">確認した対象商品の税込価格から計算</span>
                   </div>
                 </div>
                 <div className="text-right">
@@ -262,7 +280,7 @@ export const RegisterVerificationPage: React.FC = () => {
                   <div className="font-headline-xl text-secondary flex items-baseline justify-end gap-0.5">
                     <span className="text-body-lg font-bold">¥</span>
                     <span className="font-label-numeric-lg text-3xl font-extrabold tracking-tight">
-                      {displayCoupon?.discountAmountYen ?? '—'}
+                      {discount ?? '—'}
                     </span>
                     <span className="font-body-md">引き</span>
                   </div>
@@ -281,58 +299,51 @@ export const RegisterVerificationPage: React.FC = () => {
                     </h3>
                   </div>
                   <span className="font-label-caption text-secondary font-bold bg-secondary-fixed px-space-sm py-0.5 rounded">
-                    {displayCoupon ? `必須: ${checklistItems.length}点すべてチェック` : '有効なクーポンを照会してください'}
+                    {displayCoupon ? `必須: ${checklistItems.filter((item) => item.required).length}点` : '有効なクーポンを照会してください'}
                   </span>
                 </div>
                 <p className="font-body-sm text-on-surface-variant">
                   {displayCoupon
-                    ? 'お客様の買物カゴに対象商品が3点揃っているかを確認し、チェックを入れてください。'
+                    ? '対象商品の現物、数量、税込単価を確認してください。'
                     : '照会結果に対象商品が表示された場合のみ、現物確認を行ってください。'}
                 </p>
 
                 <div className="flex flex-col gap-space-sm mt-space-xs">
                   {checklistItems.map((it, index) => (
-                    <label
-                      key={`${it.janCode}-${index}`}
+                    <div
+                      key={it.recipe_set_item_id}
                       className="group relative flex items-center justify-between p-space-md rounded-xl bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors select-none"
                     >
                       <div className="flex items-center gap-space-md min-w-0">
                         <input
                           type="checkbox"
-                          checked={checks[index] === true}
-                          disabled={!verification.ok}
-                          onChange={(e) => {
-                            const next = [...checks];
-                            next[index] = e.target.checked;
-                            setChecks(next);
-                          }}
+                          aria-label={`${it.product_name}の購入確認`}
+                          checked={lines[index]?.checked || false}
+                          disabled={!verification}
+                          onChange={(e) => updateLine(index, { checked: e.target.checked })}
                           className="w-6 h-6 rounded text-primary accent-primary shrink-0 cursor-pointer"
                         />
-                        <div className="w-16 h-16 rounded-lg bg-surface-container shrink-0 overflow-hidden">
-                          <img src={it.imageUrl} alt={it.name} className="w-full h-full object-cover" />
-                        </div>
+                        <div className="w-16 h-16 rounded-lg bg-surface-container shrink-0 flex items-center justify-center text-primary"><span className="material-symbols-outlined">grocery</span></div>
                         <div className="flex flex-col min-w-0">
                           <div className="flex items-center gap-space-xs flex-wrap">
                             <span
                               className={`font-label-badge px-1.5 py-0.5 rounded font-bold ${index === 0 ? 'bg-secondary-container text-on-secondary-container' : index === 1 ? 'bg-tertiary/10 text-tertiary' : 'bg-surface-container-highest text-on-surface-variant'}`}
                             >
-                              {it.badge || '対象商品'}
+                              {it.required ? '必須商品' : '任意商品'}
                             </span>
-                            <span className="font-label-caption text-outline">JAN: {it.janCode}</span>
+                            <span className="font-label-caption text-outline">必要数量: {it.required_quantity}</span>
                           </div>
                           <span className="font-body-lg font-bold text-on-surface truncate">
-                            {(['①', '②', '③', '④'][index] ?? String(index + 1))} {it.name}
+                            {index + 1}. {it.product_name}
                           </span>
-                          <span className="font-body-sm text-on-surface-variant">{it.category}</span>
+                          <span className="font-body-sm text-on-surface-variant">選択数量: {it.selected_quantity}</span>
                         </div>
                       </div>
-                      <div className="text-right shrink-0 pl-space-sm">
-                        {it.originalPrice && (
-                          <span className="font-body-sm text-outline line-through">¥{it.originalPrice}</span>
-                        )}
-                        <span className="font-headline-md text-on-surface block">¥{it.price}</span>
+                      <div className="text-right shrink-0 pl-space-sm flex flex-wrap gap-space-xs">
+                        <label className="font-body-sm text-on-surface-variant">購入数量<input aria-label={`${it.product_name}の購入数量`} type="number" min={1} max={it.selected_quantity} value={lines[index]?.quantity || ''} disabled={!lines[index]?.checked} onChange={(e) => updateLine(index, { quantity: e.target.value })} className="block w-20 p-space-xs bg-surface-container-lowest rounded-lg text-on-surface" /></label>
+                        <label className="font-body-sm text-on-surface-variant">税込単価（円）<input aria-label={`${it.product_name}の税込単価`} inputMode="decimal" value={lines[index]?.price || ''} disabled={!lines[index]?.checked} onChange={(e) => updateLine(index, { price: e.target.value })} placeholder="0" className="block w-28 p-space-xs bg-surface-container-lowest rounded-lg text-on-surface" /></label>
                       </div>
-                    </label>
+                    </div>
                   ))}
                 </div>
               </div>
@@ -345,9 +356,8 @@ export const RegisterVerificationPage: React.FC = () => {
                 <div className="flex flex-col gap-0.5">
                   <span className="font-body-md font-bold text-primary">レジ操作手順</span>
                   <p className="font-body-sm text-on-surface">
-                    対象商品すべてがカゴにあることを確認のうえ、POSレジの
-                    <strong>「小計値引き（¥{displayCoupon?.discountAmountYen ?? '—'}）」</strong>
-                    キーを押してください。値引き反映後、下記ボタンを押してクーポンを使用済みに確定します。
+                    対象商品の現物・数量・税込価格を確認し、レジで値引き（¥{discount ?? '—'}）を手動適用してください。
+                    その後、下記ボタンでクーポン利用を確定します。
                   </p>
                 </div>
               </div>
@@ -361,14 +371,14 @@ export const RegisterVerificationPage: React.FC = () => {
                   className="w-full bg-primary hover:bg-primary-container disabled:opacity-40 disabled:cursor-not-allowed text-on-primary py-4 px-space-lg rounded-xl font-headline-md shadow-[0_4px_16px_rgba(0,105,72,0.3)] flex items-center justify-center gap-space-sm transition-all cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[24px]">
-                    {!verification.ok ? 'block' : allChecked ? 'verified' : 'warning'}
+                    {!verification ? 'block' : allChecked ? 'verified' : 'warning'}
                   </span>
                   <span>
-                    {!verification.ok
-                      ? verification.message
+                    {!verification
+                      ? '有効なクーポンを照会してください'
                       : allChecked
                         ? '適用を確定する（使用済みにする）'
-                        : `未チェック商品があります (${missingNums})`}
+                        : `購入商品・数量・価格を確認してください ${missingNums}`}
                   </span>
                 </button>
                 <div className="flex items-center justify-center gap-space-xs mt-space-xs text-on-surface-variant font-label-caption">
@@ -380,74 +390,13 @@ export const RegisterVerificationPage: React.FC = () => {
           )}
         </div>
 
-        {/* Right Column: Exception State Simulator & POS Policy (4 cols) */}
+        {/* Store procedure and limits */}
         <div className="lg:col-span-4 flex flex-col gap-space-lg">
-          <div className="bg-surface-container-lowest rounded-xl p-space-lg shadow-[0_2px_12px_rgba(0,0,0,0.04)] flex flex-col gap-space-md">
-            <div className="flex items-center gap-space-xs text-on-surface">
-              <span className="material-symbols-outlined text-secondary text-[22px]">
-                bug_report
-              </span>
-              <span className="font-headline-md">例外状態シミュレーション</span>
-            </div>
-            <p className="font-body-sm text-on-surface-variant">
-              レジスタッフ研修および例外パターン確認用。タップして状態を切り替えてテストできます。
-            </p>
-            <div className="flex flex-col gap-space-xs">
-              <button
-                type="button"
-                onClick={() => simulatePreset('FR-2025-0849-5510')}
-                className="w-full text-left p-space-sm rounded-lg bg-surface-container hover:bg-surface-container-high transition-colors flex items-center justify-between cursor-pointer"
-              >
-                <div className="flex items-center gap-space-xs">
-                  <span className="w-2.5 h-2.5 rounded-full bg-tertiary" />
-                  <span className="font-body-md font-bold text-on-surface">
-                    ① 正常: 有効・利用可能
-                  </span>
-                </div>
-                <span className="font-label-caption text-outline">通常時</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => simulatePreset('FR-2025-9999-0001')}
-                className="w-full text-left p-space-sm rounded-lg bg-surface-container hover:bg-surface-container-high transition-colors flex items-center justify-between cursor-pointer"
-              >
-                <div className="flex items-center gap-space-xs">
-                  <span className="w-2.5 h-2.5 rounded-full bg-error" />
-                  <span className="font-body-md font-bold text-on-surface">② 重複利用エラー</span>
-                </div>
-                <span className="font-label-caption text-error font-bold">使用済み</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => simulatePreset('FR-2025-7721-1020')}
-                className="w-full text-left p-space-sm rounded-lg bg-surface-container hover:bg-surface-container-high transition-colors flex items-center justify-between cursor-pointer"
-              >
-                <div className="flex items-center gap-space-xs">
-                  <span className="w-2.5 h-2.5 rounded-full bg-secondary" />
-                  <span className="font-body-md font-bold text-on-surface">
-                    ③ 有効期限切れエラー
-                  </span>
-                </div>
-                <span className="font-label-caption text-secondary font-bold">本日18:00終了</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => simulatePreset('FR-2025-3301-4412')}
-                className="w-full text-left p-space-sm rounded-lg bg-surface-container hover:bg-surface-container-high transition-colors flex items-center justify-between cursor-pointer"
-              >
-                <div className="flex items-center gap-space-xs">
-                  <span className="w-2.5 h-2.5 rounded-full bg-outline" />
-                  <span className="font-body-md font-bold text-on-surface">④ 他店専用エラー</span>
-                </div>
-                <span className="font-label-caption text-outline">恵比寿店限定</span>
-              </button>
-            </div>
-          </div>
 
           <div className="bg-surface-container-low rounded-xl p-space-lg flex flex-col gap-space-md">
             <div className="flex items-center gap-space-xs text-on-surface">
               <span className="material-symbols-outlined text-primary text-[20px]">terminal</span>
-              <span className="font-body-lg font-bold">スタンドアローン動作仕様</span>
+              <span className="font-body-lg font-bold">店頭での確認手順</span>
             </div>
             <div className="flex flex-col gap-space-sm font-body-sm text-on-surface-variant">
               <div className="flex items-start gap-space-xs">
@@ -465,7 +414,7 @@ export const RegisterVerificationPage: React.FC = () => {
                 </span>
                 <span>
                   <strong>POS連携:</strong>{' '}
-                  現在は未接続のデモです。実運用時の対応手順は別途確認が必要です。
+                  連携はありません。店頭で割引を手動適用してください。
                 </span>
               </div>
               <div className="flex items-start gap-space-xs">
@@ -474,36 +423,18 @@ export const RegisterVerificationPage: React.FC = () => {
                 </span>
                 <span>
                   <strong>バーコード破損時:</strong>{' '}
-                  スマートフォンの画面輝度不足や割れがある場合は、画面上部の16桁コードを手入力してください。
+                  バーコードが読めない場合は、画面のクーポンコードを手入力してください。
                 </span>
               </div>
             </div>
             <div className="p-space-sm bg-surface-container-lowest rounded-lg flex items-center justify-between">
               <span className="font-label-caption text-on-surface-variant">
-                店舗管理システム同期待ち
+                サーバーへの確定
               </span>
-              <span className="font-label-numeric-md font-bold text-primary">0 件</span>
+              <span className="font-label-numeric-md font-bold text-primary">{error ? '要確認' : verification ? '照会済み' : '未照会'}</span>
             </div>
           </div>
 
-          <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex items-center justify-between">
-            <div className="flex items-center gap-space-xs">
-              <span className="material-symbols-outlined text-outline">support_agent</span>
-              <span className="font-body-sm text-on-surface font-bold">
-                内線: サービスカウンター (204)
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setCallHelpToast(true);
-                setTimeout(() => setCallHelpToast(false), 2400);
-              }}
-              className="font-body-sm text-primary font-bold hover:underline cursor-pointer"
-            >
-              {callHelpToast ? '呼出中...' : '呼出'}
-            </button>
-          </div>
         </div>
       </div>
     </div>

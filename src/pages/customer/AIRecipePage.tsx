@@ -1,138 +1,38 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 
-const STITCH_RECIPES = [
-  {
-    id: 'recipe-gyudon',
-    title: '絶品おうち牛丼',
-    desc: '甘辛い特製割り下が牛肉のコクを引き出します。短時間で味染み染み、家族も大満足の時短王道レシピ。',
-    img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuATsXIwwo-pAMTGHj_Y_GQWW-X0waB60Herzlu6fmJh9Il74DrrOewDQVYVkmCo7skdnsRnZtwn4NAcaa-EQUAmY1Y8T3rwALzH14aEsIcWjCtWcKbKjIdVhBX42UxcQY9SwuvnuFbhWeusKgJ0kj5t5LWrEC8UgHy84RtVnahqDwUWYdKWJvNE7bTSurES4PujTs6A899mUyn-AqPNm4b-BI3JencDn_joiuLhxCo_',
-    featured: true,
-    topBadges: [
-      { icon: 'local_fire_department', label: 'AIイチオシ', cls: 'bg-secondary text-on-secondary' },
-      { icon: 'eco', label: '食品ロス削減 ★★★', cls: 'bg-primary text-on-primary' },
-    ],
-    discountLabel: '¥100',
-    discountCompact: false,
-    discountBoxCls: 'bg-secondary-container text-on-secondary-container',
-    time: '15分',
-    timeMinutes: 15,
-    stars: '★☆☆',
-    difficulty: 'かんたん',
-    addCount: '2品',
-    addItems: [
-      { name: '玉ねぎ (青果売場)', price: '¥78' },
-      { name: '紅生姜 (日配品)', price: '¥80' },
-    ],
-    servingsLabel: '2人前セット参考価格',
-    origPrice: '¥804',
-    finalPrice: '¥704',
-    discountYen: 100,
-    healthy: false,
-  },
-  {
-    id: 'recipe-nikujaga',
-    title: '定番！ほくほく肉じゃが',
-    desc: '出汁の香りが染み渡る家庭の味。余った肩ロースのコクがじゃがいもに浸透して深みのある一品に仕上がります。',
-    img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDXwk_hu71VSFGwKGTOi1wY8CtH9RFZd1sxdq9GvPeJFOyUm1ZioHg_xpv8whUD3ABASiD4WcAvTDGUOmBWma4NKWuBFNXvgCK5g9HrpjiflgEyfFvakKdbnHA1HQckCEMpAp8LooQXdTryJc_lVQRcl7oiCsuLLcuKhuFXKoZ5WzPPDQHmt7eDHDlOMTMWgCyspUt-O3iuDhyhji9kDfFYDwXlFoQ_IvWVgDAGYOBW',
-    featured: false,
-    topBadges: [
-      {
-        icon: 'eco',
-        label: '削減度 ★★☆',
-        cls: 'bg-surface-container-highest/90 backdrop-blur-sm text-on-surface',
-        iconCls: 'text-primary',
-      },
-    ],
-    discountLabel: '¥120引き',
-    discountCompact: true,
-    discountBoxCls: 'bg-secondary-fixed text-on-secondary-fixed',
-    time: '25分',
-    timeMinutes: 25,
-    stars: '★★☆',
-    difficulty: '普通',
-    addCount: '3品',
-    addItems: [{ name: 'じゃがいも' }, { name: 'にんじん' }, { name: '玉ねぎ' }],
-    servingsLabel: '3人前セット参考価格',
-    origPrice: '¥964',
-    finalPrice: '¥844',
-    discountYen: 120,
-    healthy: true,
-  },
-  {
-    id: 'recipe-sukiyaki',
-    title: '贅沢すき焼き風煮込み',
-    desc: '手軽なワンパン調理で本格すき焼きの味。焼き豆腐と白滝が牛肉の旨みをたっぷり吸い込みます。',
-    img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBffs5VOElLKYMB7w6lWC-dWVG8W7oWpdw3tTuA-vmFlmrvNpLuRzzcn7hUl_I2BrxpV8weP0RHXN5zDuBPqH1Bk61RjS4-zHGQ_NFScRwiSWVSkRSNZaWFG4izgs6zK_FpSCS-hzISoNwxuXK9m_aTGQrrXzS2OvBFcm9GT1USFop6Fi9aVLAnnLieoWl7Gi8ckakqnMzdpXubrzapUOuCgxW2eSG3oKN0phLT445A',
-    featured: false,
-    topBadges: [
-      {
-        icon: 'star',
-        label: '週末人気',
-        cls: 'bg-secondary-container text-on-secondary-container',
-      },
-    ],
-    discountLabel: '¥150引き',
-    discountCompact: true,
-    discountBoxCls: 'bg-secondary-container text-on-secondary-container',
-    time: '20分',
-    timeMinutes: 20,
-    stars: '★★☆',
-    difficulty: '普通',
-    addCount: '3品',
-    addItems: [{ name: '焼き豆腐' }, { name: '白滝' }, { name: '長ネギ' }],
-    servingsLabel: '2人前セット参考価格',
-    origPrice: '¥980',
-    finalPrice: '¥830',
-    discountYen: 150,
-    healthy: true,
-  },
-  {
-    id: 'recipe-oyster',
-    title: '牛肉とアスパラのオイスター炒め',
-    desc: 'シャキシャキのアスパラと牛肉を強火でさっと炒めるだけ。中華風のコクでお弁当のおかずにも最適です。',
-    img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAi3uxZABfKpxj2O6xdl8p_wD3MnNWWyXcIrgzFlMzev7u2wYQtUSSnkc_ZXG-SJ7rjnGS1jwxs51CAGu30mjop5Co5bRREkrJJfuGnwVA1lUJpw3Q5j74emnmV8IsKnvvhw6tMX-cHLDl18syhmqPQFSCXAhCGNB6qVGp29_B1h0yeSSSRXCcVo9MTZ1YO2CZEtt3Ru_yMANbmOxi_flSytugVHTxrv7HhrfNh2Lyh',
-    featured: false,
-    topBadges: [
-      {
-        icon: 'bolt',
-        label: '10分最速',
-        cls: 'bg-primary-container text-on-primary-container',
-      },
-    ],
-    discountLabel: '¥80引き',
-    discountCompact: true,
-    discountBoxCls: 'bg-secondary-fixed text-on-secondary-fixed',
-    time: '10分',
-    timeMinutes: 10,
-    stars: '★☆☆',
-    difficulty: 'かんたん',
-    addCount: '2品',
-    addItems: [{ name: 'アスパラガス' }, { name: 'エリンギ' }],
-    servingsLabel: '2人前セット参考価格',
-    origPrice: '¥864',
-    finalPrice: '¥784',
-    discountYen: 80,
-    healthy: true,
-  },
-];
+const RECIPE_IMAGE = 'https://lh3.googleusercontent.com/aida-public/AB6AXuATsXIwwo-pAMTGHj_Y_GQWW-X0waB60Herzlu6fmJh9Il74DrrOewDQVYVkmCo7skdnsRnZtwn4NAcaa-EQUAmY1Y8T3rwALzH14aEsIcWjCtWcKbKjIdVhBX42UxcQY9SwuvnuFbhWeusKgJ0kj5t5LWrEC8UgHy84RtVnahqDwUWYdKWJvNE7bTSurES4PujTs6A899mUyn-AqPNm4b-BI3JencDn_joiuLhxCo_';
 
 export const AIRecipePage: React.FC = () => {
-  const { selectedStore, recipes, toggleSaveRecipe, recipeFilterTab: activeTab, setRecipeFilterTab: setActiveTab } = useApp();
+  const [searchParams] = useSearchParams();
+  const { selectedStore, storeLots, recipes, couponTemplates, toggleSaveRecipe, recipeFilterTab: activeTab, setRecipeFilterTab: setActiveTab, refreshCustomerData, apiError, customerLoading } = useApp();
+  const selectedLot = storeLots.find((lot) => lot.id === searchParams.get('lot'));
   const savedRecipeIds = recipes.filter((r) => r.saved).map((r) => r.id);
   const [refreshing, setRefreshing] = useState(false);
 
-  const visibleRecipes = [...STITCH_RECIPES].sort((a, b) => {
+  const visibleRecipes = recipes.filter((recipe) => !selectedLot || recipe.ingredients.some((ingredient) =>
+    ingredient.id === selectedLot.productId)).map((recipe) => {
+    const template = couponTemplates.find((item) => item.recipe_id === Number(recipe.id));
+    return ({
+    id: recipe.id, title: recipe.title, desc: recipe.subtitle, img: recipe.imageUrl || RECIPE_IMAGE,
+    featured: false, topBadges: [{ icon: 'eco', label: 'レシピ', cls: 'bg-primary text-on-primary' }],
+    discountLabel: template ? `${template.discount_kind === 'yen' ? '¥' : ''}${template.discount_value}${template.discount_kind === 'percent' ? '%' : '引き'}` : '条件を確認',
+    discountCompact: true, discountBoxCls: 'bg-secondary-container text-on-secondary-container',
+    time: `${recipe.cookTimeMinutes}分`, timeMinutes: recipe.cookTimeMinutes, stars: '', difficulty: recipe.difficulty,
+    addCount: `${recipe.ingredients.length}品`, addItems: recipe.ingredients.map((item) => ({ name: item.name, price: item.price ? `¥${item.price}` : '店舗で確認' })),
+    servingsLabel: `${recipe.servings}人前`, origPrice: '', finalPrice: '店舗で確認', discountYen: recipe.categoryTag === '節約' ? 1 : 0,
+    healthy: recipe.categoryTag === 'ヘルシー',
+  }); }).sort((a, b) => {
     if (activeTab === 'quick') return a.timeMinutes - b.timeMinutes;
     if (activeTab === 'saving') return b.discountYen - a.discountYen;
     if (activeTab === 'healthy') return Number(b.healthy) - Number(a.healthy);
     return 0;
   });
 
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
     setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 700);
+    try { await refreshCustomerData(); } finally { setRefreshing(false); }
   };
 
   return (
@@ -152,7 +52,7 @@ export const AIRecipePage: React.FC = () => {
                 起点食材
               </span>
               <p className="font-body-md text-body-md font-bold text-on-surface truncate">
-                国産牛肩ローススライス 250g
+                {selectedLot?.productName || '店舗の食材からレシピを探す'}
               </p>
               <span className="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1">
                 <span className="material-symbols-outlined text-[15px] text-primary">
@@ -161,10 +61,10 @@ export const AIRecipePage: React.FC = () => {
                 {selectedStore.name}
                 <span className="text-outline-variant">/</span>
                 <strong className="font-label-numeric-md text-label-numeric-md text-secondary">
-                  ¥546
+                  {selectedLot ? `¥${selectedLot.discountedPrice}` : '店舗の商品'}
                 </strong>
                 <span className="font-label-caption text-label-caption px-1.5 py-0.5 rounded bg-error-container text-on-error-container font-bold">
-                  -35% 見切り品
+                  {selectedLot ? `-${selectedLot.discountPercent}%` : '在庫から確認'}
                 </span>
               </span>
             </div>
@@ -189,13 +89,13 @@ export const AIRecipePage: React.FC = () => {
               <span className="material-symbols-outlined text-[16px] animate-pulse">
                 auto_awesome
               </span>
-              <span>FOOD RESCUE AI CHEF ENGINE v2.4</span>
+              <span>Food Rescue レシピ</span>
             </div>
             <h1 className="font-headline-xl text-headline-xl text-on-surface tracking-tight mb-3">
-              この牛肉で、今日何を作りますか？
+              今日、何を作りますか？
             </h1>
             <p className="font-body-lg text-body-lg text-on-surface-variant leading-relaxed">
-              AIがおすすめする4つの料理です。選んだ料理に合わせて、店内で買い足すべき食材を自動提案します。店頭の割引シール商品と組み合わせれば、今夜の食費も賢く削減できます。
+              店舗で購入できる食材に合わせた保存済みレシピをご案内します。食材と価格を確認して、料理を選びましょう。
             </p>
 
             {/* Metric highlights pill row */}
@@ -207,7 +107,7 @@ export const AIRecipePage: React.FC = () => {
                 <span className="font-body-sm text-body-sm text-on-surface font-medium">
                   削減推定CO₂:{' '}
                   <strong className="font-label-numeric-md text-label-numeric-md text-primary">
-                    820g
+                    購入確認後に集計
                   </strong>
                 </span>
               </div>
@@ -218,7 +118,7 @@ export const AIRecipePage: React.FC = () => {
                 <span className="font-body-sm text-body-sm text-on-surface font-medium">
                   対象セット割:{' '}
                   <strong className="font-label-numeric-md text-label-numeric-md text-secondary">
-                    最大¥150引き
+                    対象クーポンを確認
                   </strong>
                 </span>
               </div>
@@ -243,7 +143,7 @@ export const AIRecipePage: React.FC = () => {
             role="tablist"
           >
             {[
-              { id: 'recommended' as const, icon: 'psychology', label: 'AIおすすめ', iconCls: '' },
+              { id: 'recommended' as const, icon: 'psychology', label: 'おすすめ', iconCls: '' },
               {
                 id: 'quick' as const,
                 icon: 'timer',
@@ -253,7 +153,7 @@ export const AIRecipePage: React.FC = () => {
               {
                 id: 'saving' as const,
                 icon: 'savings',
-                label: '節約・高割引レシピ',
+                label: '節約レシピ',
                 iconCls: 'text-secondary',
               },
               {
@@ -304,7 +204,7 @@ export const AIRecipePage: React.FC = () => {
               >
                 autorenew
               </span>
-              <span className="font-body-sm text-body-sm font-medium">AIに再提案してもらう</span>
+              <span className="font-body-sm text-body-sm font-medium">レシピを更新</span>
             </button>
           </div>
         </div>
@@ -313,6 +213,8 @@ export const AIRecipePage: React.FC = () => {
       {/* 4 Recipe Suggestions Bento Grid */}
       <section className="w-full max-w-7xl mx-auto px-margin-mobile lg:px-margin py-4">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter">
+          {apiError && <p role="alert" className="text-error p-space-md">{apiError}</p>}
+          {!visibleRecipes.length && <p role="status" className="p-space-md text-on-surface-variant">{customerLoading ? 'レシピを読み込み中…' : 'この店舗で紹介できるレシピはありません。'}</p>}
           {visibleRecipes.map((rec) => {
             const isSaved = savedRecipeIds.includes(rec.id);
             return (
@@ -492,7 +394,7 @@ export const AIRecipePage: React.FC = () => {
                 店内での買い回りとクーポンの使い方
               </h3>
               <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
-                料理を選択すると、店内で追加購入をおすすめする食材リストと、店頭レジで使えるセット割引クーポンの条件が表示されます。売り場の在庫を確認しながらカゴに入れ、お会計時にバーコードを提示してください。
+                料理を選択すると、対象食材とクーポン条件が表示されます。売り場の商品を確認してカゴに入れ、お会計時にクーポン番号を店舗スタッフへ提示してください。
               </p>
             </div>
           </div>

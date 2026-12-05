@@ -1,17 +1,17 @@
 import React, { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { BarcodeSvg } from '../../components/BarcodeSvg';
 
 const ITEM_ICONS = ['set_meal', 'nutrition', 'ramen_dining', 'local_dining'];
 
 export const CouponBarcodePage: React.FC = () => {
   const { id } = useParams();
-  const { coupons, redeemCoupon } = useApp();
+  const { coupons, apiError, customerLoading } = useApp();
   const [isHighlit, setIsHighlit] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const coupon = coupons.find((c) => c.id === id) || coupons[0];
+  const coupon = coupons.find((c) => c.id === id);
+  if (!coupon) return <div className="max-w-6xl mx-auto p-space-lg" role="status">{customerLoading ? 'クーポンを読み込み中…' : apiError || 'クーポンが見つかりません。'} <Link to="/my-coupons">マイクーポンへ</Link></div>;
   const isUsed = coupon.status === 'USED';
   const isAvailable = coupon.status === 'ACQUIRED';
 
@@ -35,20 +35,10 @@ export const CouponBarcodePage: React.FC = () => {
     setIsHighlit((prev) => {
       const next = !prev;
       if (next) {
-        showToast('スキャナー読み取り用ハイコントラスト表示中');
+        showToast('クーポン番号を見やすく表示中');
       }
       return next;
     });
-  };
-
-  const handleStaffComplete = () => {
-    if (!isAvailable) return;
-    const { result } = redeemCoupon(coupon.token, true);
-    if (result.ok) {
-      showToast(`レジ確認が完了しました (¥${coupon.discountAmountYen}引き適用済み)`);
-    } else {
-      showToast(result.message);
-    }
   };
 
   return (
@@ -107,7 +97,7 @@ export const CouponBarcodePage: React.FC = () => {
               />
               <span>
                 {isAvailable
-                  ? '利用可能 (未スキャン)'
+                  ? '利用可能'
                   : isUsed
                     ? '使用済み (レジ照合完了)'
                     : '有効期限切れ'}
@@ -122,13 +112,13 @@ export const CouponBarcodePage: React.FC = () => {
               <div className="space-y-space-xs flex-1">
                 <div className="inline-flex items-center gap-1.5 px-space-sm py-0.5 rounded-md bg-secondary-fixed text-on-secondary-fixed font-label-badge text-label-badge">
                   <span className="material-symbols-outlined text-[14px]">local_offer</span>
-                  <span>{coupon.items.length}点まとめ買いセット割</span>
+                  <span>レシピセット割クーポン</span>
                 </div>
                 <h1 className="font-headline-lg text-headline-lg text-on-surface">
                   {coupon.title}
                 </h1>
                 <p className="font-body-md text-body-md text-on-surface-variant">
-                  お会計の際、こちらのバーコードまたはクーポン番号を店員（またはセルフレジスキャナー）にご提示ください。
+                  お会計の際、こちらのクーポン番号を店舗スタッフにご提示ください。
                 </p>
               </div>
               {/* Big Discount Number Badge */}
@@ -137,9 +127,8 @@ export const CouponBarcodePage: React.FC = () => {
                   レジにて即時割引
                 </span>
                 <div className="flex items-baseline gap-1 text-secondary">
-                  <span className="font-label-numeric-lg text-label-numeric-lg">¥</span>
                   <span className="font-label-numeric-lg text-[42px] leading-none tracking-tight">
-                    {coupon.discountAmountYen}
+                    {coupon.discountKind === 'percent' ? `${coupon.discountValue}%` : `¥${coupon.discountValue ?? coupon.discountAmountYen}`}
                   </span>
                   <span className="font-headline-md text-headline-md font-bold">引き</span>
                 </div>
@@ -155,7 +144,7 @@ export const CouponBarcodePage: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-space-xs">
                 <div className="flex items-center gap-space-xs text-secondary font-body-sm text-body-sm font-bold bg-secondary-fixed/50 px-space-sm py-1 rounded-md">
                   <span className="material-symbols-outlined text-[18px]">lightbulb</span>
-                  <span>画面の明るさを最大にしてスキャンしてください</span>
+                  <span>店舗スタッフにクーポン番号を提示してください</span>
                 </div>
                 <div className="flex items-center gap-1 text-on-surface-variant font-body-sm text-body-sm">
                   <span className="material-symbols-outlined text-[16px] text-secondary">
@@ -164,21 +153,16 @@ export const CouponBarcodePage: React.FC = () => {
                   <span>
                     有効期限: <strong className="text-on-surface">{coupon.validUntilLabel}</strong>
                   </span>
-                  {isAvailable && (
-                    <span className="font-label-numeric-md text-label-numeric-md text-error ml-1">
-                      (残り 2時間12分)
-                    </span>
-                  )}
                 </div>
               </div>
 
-              {/* Crisp 1D High-Density Barcode */}
+              {/* Manual cashier verification uses the token below. */}
               <div className="bg-surface-container-lowest py-space-md px-space-sm flex flex-col items-center justify-center rounded-lg">
                 <div
-                  aria-label={`Barcode: ${coupon.token}`}
+                  aria-label={`クーポン番号: ${coupon.token}`}
                   className="w-full max-w-md h-28 flex items-center justify-center overflow-hidden select-none"
                 >
-                  <BarcodeSvg code={coupon.token} height={108} className="w-full max-w-md" />
+                  <span className="font-label-numeric-lg text-headline-md text-on-surface font-mono break-all text-center select-all">{coupon.token}</span>
                 </div>
 
                 {/* Numeric Code with Quick Copy Utility */}
@@ -206,7 +190,7 @@ export const CouponBarcodePage: React.FC = () => {
                   </button>
                 </div>
                 <p className="text-label-caption font-label-caption text-outline mt-1">
-                  ※スキャナーで読み取れない場合は、上記の英数字番号を直接レジへご入力ください。
+                  ※店舗スタッフが上記のクーポン番号と購入商品を店頭で確認します。
                 </p>
               </div>
             </div>
@@ -222,10 +206,7 @@ export const CouponBarcodePage: React.FC = () => {
                     【レジスタッフ様・お客様確認用】対象商品チェック
                   </h2>
                   <p className="font-body-sm text-body-sm text-on-surface-variant">
-                    買い物カゴに以下の
-                    <strong>対象{coupon.items.length}商品</strong>
-                    が入っているかご確認ください（{coupon.items.length}点同時購入時のみ
-                    {coupon.discountAmountYen}円割引が適用されます）。
+                    以下は選択した食材です。クーポンの対象商品と購入数量は店舗スタッフが確認します。{coupon.subtitle}
                   </p>
                 </div>
               </div>
@@ -236,13 +217,6 @@ export const CouponBarcodePage: React.FC = () => {
                     key={`${item.name}-${idx}`}
                     className="bg-surface-container-lowest rounded-lg p-space-sm flex flex-col justify-between shadow-sm relative overflow-hidden group"
                   >
-                    {idx === 0 && (
-                      <div className="absolute top-2 right-2 flex flex-col items-end gap-1">
-                        <span className="px-1.5 py-0.5 rounded bg-error text-on-error font-label-badge text-label-badge">
-                          見切り品
-                        </span>
-                      </div>
-                    )}
                     <div className="space-y-1">
                       <div className="w-10 h-10 rounded-lg bg-surface-container-high flex items-center justify-center text-primary mb-space-xs">
                         <span className="material-symbols-outlined text-[24px]">
@@ -262,7 +236,7 @@ export const CouponBarcodePage: React.FC = () => {
                     <div className="mt-space-sm pt-space-xs flex items-center justify-between text-label-badge font-label-badge text-primary">
                       <span className="flex items-center gap-1">
                         <span className="material-symbols-outlined text-[16px]">check_circle</span>{' '}
-                        対象確認済
+                        セット選択商品
                       </span>
                       <span className="text-on-surface font-label-numeric-md text-body-sm">
                         参考: 約¥{item.price}
@@ -273,7 +247,7 @@ export const CouponBarcodePage: React.FC = () => {
               </div>
             </div>
 
-            {/* POS Rules & Operational Disclaimers */}
+            {/* In-store cashier verification guidance */}
             <div className="bg-surface-container rounded-lg p-space-md space-y-space-xs text-on-surface-variant">
               <div className="flex items-center gap-space-xs font-body-sm text-body-sm font-bold text-on-surface">
                 <span className="material-symbols-outlined text-[18px] text-secondary">info</span>
@@ -291,21 +265,21 @@ export const CouponBarcodePage: React.FC = () => {
                   <span className="text-secondary font-bold">・</span>
                   <span>
                     <strong>1回限り有効：</strong>
-                    本クーポンは1回のお会計につき1回のみ有効です。スキャン完了後は再利用できません。
+                    本クーポンは1回のみ利用できます。店舗スタッフによる利用確定後は再利用できません。
                   </span>
                 </li>
                 <li className="flex items-start gap-1.5">
                   <span className="text-secondary font-bold">・</span>
                   <span>
-                    <strong>店頭POS連携：</strong>
-                    レジ端末でのスキャン読み取り、または
+                    <strong>店舗スタッフ確認：</strong>
+                    店舗スタッフが購入商品を確認し、
                     <Link
                       to={`/store/register?token=${encodeURIComponent(coupon.token)}`}
                       className="text-primary underline hover:text-primary-container ml-1 font-medium"
                     >
                       店舗側レジ確認 (S05)
                     </Link>
-                    でのコード照合・消込に対応します。
+                    でクーポンを確認します。
                   </span>
                 </li>
               </ul>
@@ -313,32 +287,7 @@ export const CouponBarcodePage: React.FC = () => {
 
             {/* Cashier Staff Action / Simulation Controls */}
             <div className="pt-space-sm flex flex-col sm:flex-row items-center justify-between gap-space-md">
-              <div className="text-label-caption font-label-caption text-outline">
-                POS端末照会番号: 202505-LF09-TK001 / レーン自動照合可
-              </div>
-              <button
-                type="button"
-                disabled={!isAvailable}
-                onClick={handleStaffComplete}
-                className={`w-full sm:w-auto inline-flex items-center justify-center gap-space-xs px-space-md py-2.5 rounded-lg bg-surface-container-highest text-on-surface font-body-md text-body-md font-medium transition-all shadow-sm ${
-                  isAvailable
-                    ? 'hover:bg-surface-variant active:scale-95 cursor-pointer'
-                    : 'opacity-60 pointer-events-none'
-                }`}
-              >
-                <span
-                  className={`material-symbols-outlined text-[20px] ${
-                    isAvailable ? 'text-secondary' : 'text-primary'
-                  }`}
-                >
-                  {isAvailable ? 'verified_user' : 'check'}
-                </span>
-                <span>
-                  {isAvailable
-                    ? '【店舗スタッフ用】スキャン・確認完了 (使用済みにする)'
-                    : '会計適用完了済み'}
-                </span>
-              </button>
+              <div className="text-label-caption font-label-caption text-outline">クーポン利用時はレジで店舗スタッフにこの画面を提示してください。</div>
             </div>
           </div>
         </div>
@@ -351,13 +300,13 @@ export const CouponBarcodePage: React.FC = () => {
             </div>
             <div className="space-y-0.5">
               <span className="text-label-badge font-label-badge text-primary">
-                この{coupon.items.length}点で作れるレスキューAIレシピ
+                この店舗のレシピを探す
               </span>
               <p className="font-headline-md text-headline-md text-on-surface">
-                「玉ねぎシャキ甘！極上つゆだく牛丼」の手順を見る
+                この店舗のレシピを見る
               </p>
               <p className="font-body-sm text-body-sm text-on-surface-variant">
-                調理目安 12分 / ロス削減CO₂推定: {coupon.co2ReductionKg || 1.4}kg削減貢献
+                店舗で紹介している料理を確認できます。
               </p>
             </div>
           </div>

@@ -1,34 +1,20 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import {
-  INITIAL_CUSTOMER_COUPONS,
-  INITIAL_PRODUCT_MASTERS,
-  INITIAL_RECIPES,
-  INITIAL_STAFF_MEMBERS,
-  INITIAL_STORES,
-  INITIAL_STORE_CAMPAIGNS,
-  INITIAL_STORE_LOTS,
-  INITIAL_USER_PROFILE,
-} from '../data/seedData';
+import { api } from '../api/services';
+import { ApiError } from '../api/client';
+import type { CouponTemplate, Session } from '../api/types';
+import { branchToStore, couponToDisplay, lotToDisplay, productToMaster, profileToDisplay, recipeToDisplay } from '../api/adapters';
 import type {
   CustomerCoupon,
   ProductMaster,
   ProductCategory,
   Recipe,
-  StaffMember,
   Store,
-  StoreCouponCampaign,
   StoreLot,
   UserAddress,
   UserProfile,
 } from '../types';
-import {
-  acquireCouponWithoutStockHold,
-  calculateRecipeSetPricing,
-  redeemCouponAtRegister,
-  type CouponVerificationResult,
-  type ProductSortKey,
-} from '../utils/foodRescueLogic';
+import type { ProductSortKey } from '../utils/foodRescueLogic';
 
 export interface CustomerSearchDraft {
   query: string;
@@ -42,8 +28,25 @@ export type RecipeFilterTab = 'recommended' | 'quick' | 'saving' | 'healthy';
 const EMPTY_SEARCH_DRAFT: CustomerSearchDraft = {
   query: '', category: 'すべて', sortBy: 'discount_desc', rescueOnly: false,
 };
+const EMPTY_STORE: Store = { id: '', code: '', name: '', chainName: '', badge: '提携', address: '',
+  phone: '', hours: '', openTime: '', closeTime: '', distanceKm: 0, walkMinutes: 0,
+  rescueCount: 0, couponCount: 0, latitude: 0, longitude: 0, mapPinTop: '50%', mapPinLeft: '50%',
+  posGateway: '', posIp: '' };
+const EMPTY_USER: UserProfile = { name: '', email: '', memberId: '', rank: '', nextRankRemaining: 0,
+  rescuedMealsCount: 0, co2SavedKg: 0, totalMoneySavedYen: 0, prioritizeNearbyByAddress: false,
+  manualStoreSelected: false, isLoggedIn: false,
+  address: { postalCode: '', prefecture: '', city: '', street: '', building: '', label: '', latitude: 0, longitude: 0 } };
 
 interface AppContextValue {
+  session: Session | null;
+  authReady: boolean;
+  apiError: string | null;
+  customerLoading: boolean;
+  refreshSession: () => Promise<Session | null>;
+  login: (identifier: string, password: string) => Promise<Session>;
+  register: (email: string, password: string, profile: { family?: string; given?: string }) => Promise<void>;
+  logout: () => Promise<void>;
+  refreshCustomerData: () => Promise<void>;
   searchDraft: CustomerSearchDraft;
   setSearchDraft: React.Dispatch<React.SetStateAction<CustomerSearchDraft>>;
   applySearchRouteParams: (locationKey: string, query: string | null, category: string | null) => void;
@@ -57,50 +60,32 @@ interface AppContextValue {
   selectedStoreId: string;
   selectedStore: Store;
   selectStore: (storeId: string, manual?: boolean) => void;
-  resetDemoData: () => void;
   updateStoreInfo: (storeId: string, patch: Partial<Store>) => void;
 
   productMasters: ProductMaster[];
-  addProductMaster: (master: ProductMaster) => void;
 
   storeLots: StoreLot[];
   activeStoreLots: StoreLot[];
-  addOrUpdateStoreLot: (lot: StoreLot) => void;
-  updateLotStatus: (lotId: string, status: StoreLot['status']) => void;
-  bulkApply50PercentUrgent: () => number;
 
   recipes: Recipe[];
   toggleSaveRecipe: (recipeId: string) => void;
 
   coupons: CustomerCoupon[];
-  acquireRecipeCoupon: (recipe: Recipe, selectedIngredientIds?: string[]) => CustomerCoupon;
-  acquireCouponFromRecipe: (recipeId: string, selectedIngredientIds?: string[]) => CustomerCoupon | null;
+  couponTemplates: CouponTemplate[];
+  issueRecipeCoupon: (recipeId: string, selectedProductIds: string[]) => Promise<CustomerCoupon>;
   pendingCouponSelection: { recipeId: string; selectedIngredientIds: string[] } | null;
   setPendingCouponSelection: (
     selection: { recipeId: string; selectedIngredientIds: string[] } | null
   ) => void;
-  redeemCoupon: (
-    token: string,
-    allItemsChecked: boolean
-  ) => { result: CouponVerificationResult; txNumber?: string };
-
-  campaigns: StoreCouponCampaign[];
-  toggleCampaignActive: (id: string) => void;
-  addCampaign: (campaign: StoreCouponCampaign) => void;
-
-  staffMembers: StaffMember[];
-  addStaffMember: (staff: StaffMember) => void;
-
   user: UserProfile;
-  updateUserAddress: (address: UserAddress) => void;
-  togglePrioritizeNearby: (enabled: boolean) => void;
-  setLoggedIn: (loggedIn: boolean, name?: string, email?: string) => void;
+  updateUserAddress: (address: UserAddress) => Promise<void>;
+  togglePrioritizeNearby: (enabled: boolean) => Promise<void>;
 
   storeModalOpen: boolean;
   setStoreModalOpen: (open: boolean) => void;
 }
 
-const STORAGE_KEY = 'food_rescue_app_state_v1';
+const STORAGE_KEY = 'food_rescue_selected_branch_v2';
 
 const AppContext = createContext<AppContextValue | null>(null);
 
@@ -112,47 +97,17 @@ interface PersistedState {
   storeLots: StoreLot[];
   recipes: Recipe[];
   coupons: CustomerCoupon[];
-  campaigns: StoreCouponCampaign[];
-  staffMembers: StaffMember[];
   user: UserProfile;
 }
 
 function loadInitialState(): PersistedState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<PersistedState>;
-      return {
-        selectedStoreId: parsed.selectedStoreId || INITIAL_STORES[0].id,
-        staffStoreId: parsed.staffStoreId || INITIAL_STORES[0].id,
-        stores: parsed.stores?.length ? parsed.stores : INITIAL_STORES,
-        productMasters: parsed.productMasters?.length
-          ? parsed.productMasters
-          : INITIAL_PRODUCT_MASTERS,
-        storeLots: parsed.storeLots?.length ? parsed.storeLots : INITIAL_STORE_LOTS,
-        recipes: parsed.recipes?.length ? parsed.recipes : INITIAL_RECIPES,
-        coupons: parsed.coupons?.length ? parsed.coupons : INITIAL_CUSTOMER_COUPONS,
-        campaigns: parsed.campaigns?.length ? parsed.campaigns : INITIAL_STORE_CAMPAIGNS,
-        staffMembers: parsed.staffMembers?.length
-          ? parsed.staffMembers
-          : INITIAL_STAFF_MEMBERS,
-        user: parsed.user ? { ...INITIAL_USER_PROFILE, ...parsed.user } : INITIAL_USER_PROFILE,
-      };
-    }
-  } catch {
-    // Fallback to initial seed data
-  }
+  let selectedStoreId = '';
+  try { selectedStoreId = localStorage.getItem(STORAGE_KEY) || ''; } catch { /* storage unavailable */ }
   return {
-    selectedStoreId: INITIAL_STORES[0].id,
-    staffStoreId: INITIAL_STORES[0].id,
-    stores: INITIAL_STORES,
-    productMasters: INITIAL_PRODUCT_MASTERS,
-    storeLots: INITIAL_STORE_LOTS,
-    recipes: INITIAL_RECIPES,
-    coupons: INITIAL_CUSTOMER_COUPONS,
-    campaigns: INITIAL_STORE_CAMPAIGNS,
-    staffMembers: INITIAL_STAFF_MEMBERS,
-    user: INITIAL_USER_PROFILE,
+    selectedStoreId,
+    staffStoreId: '',
+    stores: [], productMasters: [], storeLots: [], recipes: [], coupons: [],
+    user: EMPTY_USER,
   };
 }
 
@@ -168,9 +123,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [storeLots, setStoreLots] = useState<StoreLot[]>(initial.storeLots);
   const [recipes, setRecipes] = useState<Recipe[]>(initial.recipes);
   const [coupons, setCoupons] = useState<CustomerCoupon[]>(initial.coupons);
-  const [campaigns, setCampaigns] = useState<StoreCouponCampaign[]>(initial.campaigns);
-  const [staffMembers, setStaffMembers] = useState<StaffMember[]>(initial.staffMembers);
+  const [couponTemplates, setCouponTemplates] = useState<CouponTemplate[]>([]);
   const [user, setUser] = useState<UserProfile>(initial.user);
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [customerLoading, setCustomerLoading] = useState(false);
+  const customerRequest = useRef(0);
+  const authRequest = useRef(0);
+  const identity = useRef<number | null>(null);
   const [storeModalOpen, setStoreModalOpen] = useState(false);
   const [pendingCouponSelection, setPendingCouponSelection] = useState<{
     recipeId: string;
@@ -216,39 +177,146 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRecipeIngredientSelections((previous) => ({ ...previous, [recipeId]: ingredientIds }));
   };
 
-  useEffect(() => {
+  useEffect(() => { try { localStorage.setItem(STORAGE_KEY, customerStoreId); } catch { /* storage unavailable */ } }, [customerStoreId]);
+
+  const refreshSession = useCallback(async (): Promise<Session | null> => {
+    const requestId = ++authRequest.current;
     try {
-      const payload: PersistedState = {
-        selectedStoreId: customerStoreId,
-        staffStoreId,
-        stores,
-        productMasters,
-        storeLots,
-        recipes,
-        coupons,
-        campaigns,
-        staffMembers,
-        user,
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [
-    customerStoreId,
-    staffStoreId,
-    stores,
-    productMasters,
-    storeLots,
-    recipes,
-    coupons,
-    campaigns,
-    staffMembers,
-    user,
-  ]);
+      const current = await api.auth.me();
+      if (requestId !== authRequest.current) return null;
+      if (identity.current !== current.user.id) {
+        clearCustomerDrafts();
+        customerRequest.current += 1;
+        setCoupons([]);
+        setRecipes((previous) => previous.map((recipe) => ({ ...recipe, saved: false })));
+      }
+      identity.current = current.user.id;
+      setSession(current);
+      setUser({ ...EMPTY_USER, isLoggedIn: true, email: current.user.email });
+      setApiError(null);
+      return current;
+    } catch (error) {
+      if (requestId !== authRequest.current) return null;
+      identity.current = null;
+      customerRequest.current += 1;
+      setCustomerLoading(false);
+      clearCustomerDrafts();
+      setSession(null);
+      setUser(EMPTY_USER);
+      setCoupons([]);
+      setRecipes((previous) => previous.map((recipe) => ({ ...recipe, saved: false })));
+      if (error instanceof ApiError && error.status === 401) setApiError(null);
+      else setApiError(error instanceof Error ? error.message : 'セッションを確認できません。');
+      return null;
+    } finally { setAuthReady(true); }
+  }, []);
+
+  useEffect(() => { void refreshSession(); }, [refreshSession]);
+
+  const login = useCallback(async (identifier: string, password: string) => {
+    const requestId = ++authRequest.current;
+    const current = await api.auth.login(identifier, password);
+    if (requestId !== authRequest.current) return current;
+    clearCustomerDrafts();
+    customerRequest.current += 1;
+    identity.current = current.user.id;
+    setCoupons([]);
+    setRecipes((previous) => previous.map((recipe) => ({ ...recipe, saved: false })));
+    setSession(current);
+    setUser({ ...EMPTY_USER, isLoggedIn: true, email: current.user.email });
+    setApiError(null);
+    return current;
+  }, []);
+
+  const register = useCallback(async (email: string, password: string, profile: { family?: string; given?: string }) => {
+    await api.auth.register(email, password, profile);
+    await login(email, password);
+  }, [login]);
+
+  const logout = useCallback(async () => {
+    const requestId = ++authRequest.current;
+    await api.auth.logout();
+    if (requestId !== authRequest.current) return;
+    clearCustomerDrafts();
+    customerRequest.current += 1;
+    identity.current = null;
+    setCustomerLoading(false);
+    setSession(null);
+    setCoupons([]);
+    setRecipes((previous) => previous.map((recipe) => ({ ...recipe, saved: false })));
+    setUser(EMPTY_USER);
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    api.branches.list({ page_size: 100 }).then((page) => {
+      if (!live) return;
+      const items = page.results.map(branchToStore);
+      setStores(items);
+      setCustomerStoreId((previous) => items.some((item) => item.id === previous) ? previous : (items[0]?.id || ''));
+      setStaffStoreId((previous) => items.some((item) => item.id === previous) ? previous : (items[0]?.id || ''));
+    }).catch((error) => { if (live) setApiError(error instanceof Error ? error.message : '店舗を取得できません。'); });
+    return () => { live = false; };
+  }, []);
+
+  const refreshCustomerData = useCallback(async () => {
+    if (!selectedStoreId) return;
+    const requestId = ++customerRequest.current;
+    setCustomerLoading(true);
+    try {
+      const [lotsPage, recipesPage, templatesPage] = await Promise.all([
+        api.lots.publicList(selectedStoreId, { page_size: 100 }),
+        api.recipes.list(selectedStoreId, { page_size: 100 }),
+        api.coupons.templates(selectedStoreId),
+      ]);
+      if (requestId !== customerRequest.current) return;
+      setCouponTemplates(templatesPage.results);
+      setStoreLots(lotsPage.results.map(lotToDisplay));
+      setProductMasters(lotsPage.results.map((lot) => productToMaster(lot.product)));
+      const savedIds = session?.profile?.role === 'customer'
+        ? new Set((await api.recipes.saved(1)).results.map((item) => item.recipe.id)) : new Set<number>();
+      const details = await Promise.all(recipesPage.results.map(async (summary) => {
+        const [detail, preview] = await Promise.all([api.recipes.detail(summary.id),
+          api.recipes.preview(selectedStoreId, summary.id).catch(() => undefined)]);
+        const displayed = recipeToDisplay(detail, preview, savedIds.has(summary.id));
+        const template = templatesPage.results.find((item) => item.recipe_id === detail.id && item.discount_kind === 'yen');
+        displayed.setDiscountYen = template ? Number(template.discount_value) : 0;
+        return displayed;
+      }));
+      if (requestId !== customerRequest.current) return;
+      setRecipes(details);
+      if (session?.profile?.role === 'customer') {
+        const [couponPage, profile] = await Promise.all([api.coupons.mine({ page_size: 100 }), api.auth.profile()]);
+        if (requestId !== customerRequest.current) return;
+        const shown = await Promise.all(couponPage.results.map(async (coupon) => {
+          const recipeSet = coupon.recipe_set_id
+            ? await api.recipes.set(coupon.recipe_set_id).catch(() => undefined) : undefined;
+          return couponToDisplay(coupon, recipeSet);
+        }));
+        if (requestId !== customerRequest.current) return;
+        setCoupons(shown);
+        setUser(profileToDisplay(profile));
+      } else { setCoupons([]); }
+      setApiError(null);
+    } catch (error) { if (requestId === customerRequest.current) setApiError(error instanceof Error ? error.message : 'データを取得できません。'); }
+    finally { if (requestId === customerRequest.current) setCustomerLoading(false); }
+  }, [selectedStoreId, session]);
+
+  useEffect(() => {
+    if (!isStaffPortal) void refreshCustomerData();
+  }, [isStaffPortal, location.pathname, refreshCustomerData]);
+
+  useEffect(() => {
+    if (isStaffPortal) return;
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refreshCustomerData();
+    };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => document.removeEventListener('visibilitychange', refreshWhenVisible);
+  }, [isStaffPortal, refreshCustomerData]);
 
   const selectedStore = useMemo(
-    () => stores.find((s) => s.id === selectedStoreId) || stores[0],
+    () => stores.find((s) => s.id === selectedStoreId) || stores[0] || EMPTY_STORE,
     [stores, selectedStoreId]
   );
 
@@ -269,194 +337,73 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const resetDemoData = () => {
-    clearCustomerDrafts();
-    setCustomerStoreId(INITIAL_STORES[0].id);
-    setStaffStoreId(INITIAL_STORES[0].id);
-    setStores(INITIAL_STORES);
-    setProductMasters(INITIAL_PRODUCT_MASTERS);
-    setStoreLots(INITIAL_STORE_LOTS);
-    setRecipes(INITIAL_RECIPES);
-    setCoupons(INITIAL_CUSTOMER_COUPONS);
-    setCampaigns(INITIAL_STORE_CAMPAIGNS);
-    setStaffMembers(INITIAL_STAFF_MEMBERS);
-    setUser(INITIAL_USER_PROFILE);
-    setPendingCouponSelection(null);
-    setStoreModalOpen(false);
-  };
-
   const updateStoreInfo = (storeId: string, patch: Partial<Store>) => {
     setStores((prev) => prev.map((s) => (s.id === storeId ? { ...s, ...patch } : s)));
   };
 
-  const addProductMaster = (master: ProductMaster) => {
-    setProductMasters((prev) => {
-      const exists = prev.some((m) => m.janCode === master.janCode);
-      if (exists) return prev;
-      return [master, ...prev];
-    });
-  };
-
-  const addOrUpdateStoreLot = (lot: StoreLot) => {
-    setStoreLots((prev) => {
-      const exists = prev.some((l) => l.id === lot.id);
-      if (exists) {
-        return prev.map((l) => (l.id === lot.id ? lot : l));
-      }
-      return [lot, ...prev];
-    });
-  };
-
-  const updateLotStatus = (lotId: string, status: StoreLot['status']) => {
-    setStoreLots((prev) =>
-      prev.map((l) =>
-        l.id === lotId
-          ? {
-              ...l,
-              status,
-              stockQty: status === 'sold_out' ? 0 : l.stockQty,
-            }
-          : l
-      )
-    );
-  };
-
-  const bulkApply50PercentUrgent = () => {
-    let updated = 0;
-    setStoreLots((prev) =>
-      prev.map((lot) => {
-        if (lot.storeId === selectedStoreId && lot.isUrgentToday && lot.status === 'active') {
-          updated += 1;
-          return {
-            ...lot,
-            discountPercent: 50,
-            discountedPrice: Math.round(lot.originalPrice * 0.5),
-          };
-        }
-        return lot;
-      })
-    );
-    return updated;
-  };
-
   const toggleSaveRecipe = (recipeId: string) => {
-    setRecipes((prev) =>
-      prev.map((r) => (r.id === recipeId ? { ...r, saved: !r.saved } : r))
-    );
+    if (!session || session.profile?.role !== 'customer') { setApiError('レシピを保存するにはログインしてください。'); return; }
+    const recipe = recipes.find((item) => item.id === recipeId);
+    if (!recipe) return;
+    const call = recipe.saved ? api.recipes.unsave(Number(recipeId)) : api.recipes.save(Number(recipeId));
+    void call.then(() => setRecipes((previous) => previous.map((item) => item.id === recipeId ? { ...item, saved: !item.saved } : item)))
+      .catch((error) => setApiError(error instanceof Error ? error.message : 'レシピを保存できません。'));
   };
 
-  const acquireRecipeCoupon = (recipe: Recipe, selectedIngredientIds?: string[]): CustomerCoupon => {
-    const suffix = Math.floor(1000 + Math.random() * 8999);
-    const token = `FR-2025-${String(Math.floor(1000 + Math.random() * 8999))}-${suffix}`;
-    const chosenIngredients = recipe.ingredients
-      .filter(
-        (ing) =>
-          ing.group === 'main' ||
-          (ing.group === 'recommended' &&
-            (!selectedIngredientIds || selectedIngredientIds.includes(ing.id)))
-      )
-      .slice(0, 4);
-
-    const newCoupon: CustomerCoupon = {
-      id: `cp-${Date.now()}`,
-      token,
-      title: `${recipe.title.split('（')[0]} ${chosenIngredients.length}品まとめ買いセット割`,
-      subtitle: 'AIレシピ連動・店頭レジ提示で即時値引き',
-      storeId: selectedStore.id,
-      storeName: selectedStore.name,
-      recipeId: recipe.id,
-      discountAmountYen: recipe.setDiscountYen,
-      minItemsRequired: Math.max(2, chosenIngredients.length),
-      items: chosenIngredients.map((ing) => ({
-        name: ing.name,
-        spec: ing.spec,
-        category: ing.aisleLabel,
-        price: ing.price,
-        originalPrice: ing.originalPrice,
-        aisle: ing.aisleLabel,
-        badge: ing.discountBadge || '対象商品',
-        janCode: ing.janCode || '4901234567890',
-        imageUrl: ing.imageUrl || recipe.imageUrl,
-      })),
-      status: 'ACQUIRED',
-      acquiredAt: 'たった今取得',
-      validUntilLabel: '本日 21:00まで',
-      expiresAtIso: '2027-05-10T21:00:00Z',
-      imageUrl: recipe.imageUrl,
-      co2ReductionKg: recipe.co2ReductionKg,
-    };
-
-    // Explicitly invoke domain helper that guarantees storeLots stock is NEVER decremented
-    const { coupons: nextCoupons } = acquireCouponWithoutStockHold(coupons, newCoupon, storeLots);
-    setCoupons(nextCoupons);
-    return newCoupon;
-  };
-
-  const acquireCouponFromRecipe = (
-    recipeId: string,
-    selectedIngredientIds?: string[]
-  ): CustomerCoupon | null => {
-    const target = recipes.find((r) => r.id === recipeId);
-    if (!target || !selectedIngredientIds || !calculateRecipeSetPricing(
-      target.ingredients, selectedIngredientIds, target.setDiscountYen,
-    ).isEligibleForSetCoupon) return null;
-    return acquireRecipeCoupon(target, selectedIngredientIds);
-  };
-
-  const redeemCoupon = (token: string, allItemsChecked: boolean) => {
-    const { result, updatedCoupons, txNumber } = redeemCouponAtRegister(
-      coupons,
-      token,
-      selectedStoreId,
-      allItemsChecked
-    );
-    if (result.ok) {
-      setCoupons(updatedCoupons);
-      setUser((prev) => ({
-        ...prev,
-        rescuedMealsCount: prev.rescuedMealsCount + 1,
-        co2SavedKg: Number((prev.co2SavedKg + (result.coupon?.co2ReductionKg || 1.0)).toFixed(1)),
-        totalMoneySavedYen: prev.totalMoneySavedYen + (result.coupon?.discountAmountYen || 100),
-      }));
+  const issueRecipeCoupon = async (recipeId: string, selectedProductIds: string[]): Promise<CustomerCoupon> => {
+    if (!session || session.profile?.role !== 'customer') throw new Error('クーポンを取得するにはログインしてください。');
+    if (!selectedStoreId) throw new Error('店舗を選択してください。');
+    const [preview, templates] = await Promise.all([
+      api.recipes.preview(selectedStoreId, recipeId), api.coupons.templates(selectedStoreId),
+    ]);
+    const selected = new Set([...selectedProductIds.map(Number),
+      ...preview.ingredients.filter((ingredient) => ingredient.required).map((ingredient) => ingredient.product_id)]);
+    for (const ingredient of preview.ingredients) {
+      if (ingredient.required && !selected.has(ingredient.product_id)) throw new Error('必須食材を選択してください。');
     }
-    return { result, txNumber };
+    const template = templates.results.find((item) => item.recipe_id === Number(recipeId)
+      && item.target_products.every((target) => !target.required || selected.has(target.product_id))
+      && preview.ingredients.filter((ingredient) => selected.has(ingredient.product_id))
+        .reduce((total, ingredient) => total + (item.target_products.find((target) => target.product_id === ingredient.product_id)?.required_quantity || 1), 0)
+        >= (item.min_required_items ?? 0));
+    if (!template) throw new Error('選択した食材に適用できるクーポンはありません。');
+    const targets = preview.ingredients.filter((ingredient) => selected.has(ingredient.product_id));
+    const items = targets.map((ingredient) => {
+      const lot = ingredient.candidate_lots[0];
+      if (!lot) throw new Error(`${ingredient.product_id} の食材は現在購入できません。`);
+      const rule = template.target_products.find((target) => target.product_id === ingredient.product_id);
+      return { lot_id: lot.id, quantity: rule?.required_quantity || 1 };
+    });
+    const recipeSet = await api.recipes.createSet({ branch_id: Number(selectedStoreId), recipe_id: Number(recipeId), items });
+    const issued = await api.coupons.issue(template.id, recipeSet.id);
+    const displayed = couponToDisplay(issued, recipeSet);
+    setCoupons((previous) => [displayed, ...previous]);
+    return displayed;
   };
 
-  const toggleCampaignActive = (id: string) => {
-    setCampaigns((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, isActive: !c.isActive } : c))
-    );
+  const updateUserAddress = async (address: UserAddress) => {
+    const profile = await api.auth.updateProfile({ shopping_postal_code: address.postalCode,
+      shopping_prefecture: address.prefecture, shopping_city: address.city, shopping_street: address.street });
+    setUser(profileToDisplay(profile));
   };
 
-  const addCampaign = (campaign: StoreCouponCampaign) => {
-    setCampaigns((prev) => [campaign, ...prev]);
-  };
-
-  const addStaffMember = (staff: StaffMember) => {
-    setStaffMembers((prev) => [...prev, staff]);
-  };
-
-  const updateUserAddress = (address: UserAddress) => {
-    setUser((prev) => ({ ...prev, address }));
-  };
-
-  const togglePrioritizeNearby = (enabled: boolean) => {
-    setUser((prev) => ({ ...prev, prioritizeNearbyByAddress: enabled }));
-  };
-
-  const setLoggedIn = (loggedIn: boolean, name?: string, email?: string) => {
-    if (loggedIn !== user.isLoggedIn || (email && email !== user.email)) clearCustomerDrafts();
-    setUser((prev) => ({
-      ...prev,
-      isLoggedIn: loggedIn,
-      name: name || prev.name,
-      email: email || prev.email,
-    }));
+  const togglePrioritizeNearby = async (enabled: boolean) => {
+    const profile = await api.auth.updateProfile({ prioritize_nearby: enabled });
+    setUser(profileToDisplay(profile));
   };
 
   return (
     <AppContext.Provider
       value={{
+        session,
+        authReady,
+        apiError,
+        customerLoading,
+        refreshSession,
+        login,
+        register,
+        logout,
+        refreshCustomerData,
         searchDraft,
         setSearchDraft,
         applySearchRouteParams,
@@ -470,32 +417,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedStoreId,
         selectedStore,
         selectStore,
-        resetDemoData,
         updateStoreInfo,
         productMasters,
-        addProductMaster,
         storeLots,
         activeStoreLots,
-        addOrUpdateStoreLot,
-        updateLotStatus,
-        bulkApply50PercentUrgent,
         recipes,
         toggleSaveRecipe,
         coupons,
-        acquireRecipeCoupon,
-        acquireCouponFromRecipe,
+        couponTemplates,
+        issueRecipeCoupon,
         pendingCouponSelection,
         setPendingCouponSelection,
-        redeemCoupon,
-        campaigns,
-        toggleCampaignActive,
-        addCampaign,
-        staffMembers,
-        addStaffMember,
         user,
         updateUserAddress,
         togglePrioritizeNearby,
-        setLoggedIn,
         storeModalOpen,
         setStoreModalOpen,
       }}

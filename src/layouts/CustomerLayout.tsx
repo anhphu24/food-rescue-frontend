@@ -1,5 +1,5 @@
 import React, { Suspense, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { StoreSwitchModal } from '../components/StoreSwitchModal';
 import { PageLoading } from '../components/PageLoading';
@@ -23,10 +23,11 @@ export const CustomerLayout: React.FC = () => {
     { to: '/my-coupons', label: 'マイクーポン', icon: 'local_offer', end: false },
     { to: '/mypage', label: 'マイページ', icon: 'person', end: false },
   ];
-  const isCurrentNav = (to: string, isActive: boolean) =>
-    isActive ||
+  const isCurrentNav = (to: string) =>
+    (to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`)) ||
     (to === '/ai-recipes' && (pathname.startsWith('/recipe-set/') || pathname === '/coupon-confirm')) ||
     (to === '/mypage' && pathname === '/auth');
+  const currentNavAria = (to: string) => isCurrentNav(to) ? 'page' as const : undefined;
 
   return (
     <div className="min-h-screen flex flex-col bg-background font-body-md text-on-surface antialiased">
@@ -75,18 +76,18 @@ export const CustomerLayout: React.FC = () => {
             aria-label="メインナビゲーション"
           >
             {navItems.map((item) => (
-              <NavLink
+              <Link
                 key={item.to}
                 to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  isCurrentNav(item.to, isActive)
+                aria-current={currentNavAria(item.to)}
+                className={
+                  isCurrentNav(item.to)
                     ? 'px-space-md py-space-xs transition-colors bg-primary-container text-on-primary-container font-bold rounded-lg font-body-md text-body-md'
                     : 'px-space-md py-space-xs text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors font-body-md text-body-md rounded-lg'
                 }
               >
                 {item.label}
-              </NavLink>
+              </Link>
             ))}
           </nav>
 
@@ -144,13 +145,13 @@ export const CustomerLayout: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-space-xs">
               {navItems.map((item) => (
-                <NavLink
+                <Link
                   key={item.to}
                   to={item.to}
-                  end={item.end}
+                  aria-current={currentNavAria(item.to)}
                   onClick={() => setMobileMenuOpen(false)}
-                  className={({ isActive }) =>
-                    isCurrentNav(item.to, isActive)
+                  className={
+                    isCurrentNav(item.to)
                       ? 'px-space-md py-space-sm rounded-lg bg-primary-container text-on-primary-container font-body-sm font-bold flex items-center justify-between'
                       : 'px-space-md py-space-sm rounded-lg bg-surface-container-low text-on-surface-variant font-body-sm font-medium flex items-center justify-between'
                   }
@@ -161,7 +162,7 @@ export const CustomerLayout: React.FC = () => {
                       {activeCouponCount}
                     </span>
                   ) : null}
-                </NavLink>
+                </Link>
               ))}
             </div>
 
@@ -304,10 +305,10 @@ export const CustomerLayout: React.FC = () => {
 
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-surface-container-lowest border-t border-outline-variant/30 grid grid-cols-5 pb-[env(safe-area-inset-bottom)]" aria-label="モバイルナビゲーション">
         {navItems.map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `flex flex-col items-center justify-center gap-0.5 text-[10px] ${isCurrentNav(item.to, isActive) ? 'text-primary font-bold' : 'text-on-surface-variant'}`}>
+          <Link key={item.to} to={item.to} aria-current={currentNavAria(item.to)} className={`flex flex-col items-center justify-center gap-0.5 text-[10px] ${isCurrentNav(item.to) ? 'text-primary font-bold' : 'text-on-surface-variant'}`}>
             <span className="material-symbols-outlined text-[22px]">{item.icon}</span>
             <span>{item.label}</span>
-          </NavLink>
+          </Link>
         ))}
       </nav>
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 
@@ -7,7 +7,9 @@ export const CustomerProfilePage: React.FC = () => {
     user,
     updateUserAddress,
     togglePrioritizeNearby,
-    setLoggedIn,
+    logout,
+    session,
+    authReady,
     selectedStore,
     coupons,
     recipes,
@@ -17,20 +19,27 @@ export const CustomerProfilePage: React.FC = () => {
 
   const [editingAddress, setEditingAddress] = useState(false);
   const [addressDraft, setAddressDraft] = useState(user.address);
+  useEffect(() => { if (!editingAddress) setAddressDraft(user.address); }, [editingAddress, user.address]);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [profileError, setProfileError] = useState('');
 
   const activeCoupons = coupons.filter((c) => c.status === 'ACQUIRED');
   const usedCoupons = coupons.filter((c) => c.status === 'USED');
   const savedRecipes = recipes.filter((r) => r.saved);
 
-  const handleSaveAddress = (e: React.FormEvent) => {
+  const handleSaveAddress = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateUserAddress(addressDraft);
-    setEditingAddress(false);
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2600);
+    setProfileError('');
+    try {
+      await updateUserAddress(addressDraft);
+      setEditingAddress(false);
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 2600);
+    } catch (error) { setProfileError(error instanceof Error ? error.message : '住所を保存できません。'); }
   };
 
+  if (!authReady) return <div role="status" className="p-space-lg">アカウントを確認中…</div>;
+  if (!session || session.profile?.role !== 'customer') return <div className="p-space-lg" role="status">マイページを見るには<Link className="text-primary underline" to="/auth">ログイン</Link>してください。</div>;
   return (
     <div className="w-full max-w-7xl mx-auto px-margin-mobile lg:px-margin py-space-lg flex flex-col gap-space-lg">
       {/* Profile Hero Card */}
@@ -41,9 +50,7 @@ export const CustomerProfilePage: React.FC = () => {
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="bg-primary-fixed text-on-primary-fixed font-label-badge px-2.5 py-0.5 rounded-full">
-                {user.rank}
-              </span>
+              <span className="bg-primary-fixed text-on-primary-fixed font-label-badge px-2.5 py-0.5 rounded-full">会員</span>
               <span className="font-label-caption text-primary-fixed">ID: {user.memberId}</span>
             </div>
             <h1 className="font-headline-lg text-headline-lg mt-0.5">{user.name} さん</h1>
@@ -83,7 +90,7 @@ export const CustomerProfilePage: React.FC = () => {
                   あなたの食品ロス削減・節約インパクト
                 </h2>
               </div>
-              <span className="font-label-caption text-outline">累計実績</span>
+              <span className="font-label-caption text-outline">集計データは利用できません</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-space-md items-center">
@@ -110,7 +117,7 @@ export const CustomerProfilePage: React.FC = () => {
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center">
                     <span className="font-label-numeric-md font-bold text-primary">
-                      {user.rescuedMealsCount}
+                      —
                     </span>
                     <span className="font-label-caption text-outline">食救済</span>
                   </div>
@@ -118,7 +125,7 @@ export const CustomerProfilePage: React.FC = () => {
                 <div>
                   <span className="font-body-sm font-bold text-on-surface block">レスキュー数</span>
                   <span className="font-label-caption text-on-surface-variant">
-                    プラチナまであと{user.nextRankRemaining}食
+                    購入確認後の集計を準備中
                   </span>
                 </div>
               </div>
@@ -126,18 +133,17 @@ export const CustomerProfilePage: React.FC = () => {
               <div className="bg-surface-container-low rounded-2xl p-space-md flex flex-col gap-1">
                 <span className="font-label-caption text-on-surface-variant">CO2排出削減量</span>
                 <span className="font-headline-xl text-primary font-label-numeric-lg">
-                  {user.co2SavedKg}
-                  <span className="text-body-md font-bold ml-1">kg</span>
+                  —
                 </span>
                 <span className="font-label-caption text-tertiary font-bold">
-                  杉の木 約2本分の年間吸収量
+                  集計データは利用できません
                 </span>
               </div>
 
               <div className="bg-surface-container-low rounded-2xl p-space-md flex flex-col gap-1">
                 <span className="font-label-caption text-on-surface-variant">累計おトク節約額</span>
                 <span className="font-headline-xl text-secondary font-label-numeric-lg">
-                  ¥{user.totalMoneySavedYen.toLocaleString()}
+                  —
                 </span>
                 <span className="font-label-caption text-on-surface-variant">
                   見切り値引き＋セット割合計
@@ -172,6 +178,7 @@ export const CustomerProfilePage: React.FC = () => {
               </button>
             </div>
 
+            {profileError && <p role="alert" className="text-error">{profileError}</p>}
             {savedNotice && (
               <div className="bg-tertiary-fixed/50 text-on-tertiary-fixed px-space-md py-2 rounded-xl font-body-sm font-bold flex items-center gap-2">
                 <span className="material-symbols-outlined text-[18px]">check_circle</span>
@@ -206,7 +213,7 @@ export const CustomerProfilePage: React.FC = () => {
                   <input
                     type="checkbox"
                     checked={user.prioritizeNearbyByAddress}
-                    onChange={(e) => togglePrioritizeNearby(e.target.checked)}
+                    onChange={(e) => { void togglePrioritizeNearby(e.target.checked).catch((error) => setProfileError(error instanceof Error ? error.message : '設定を保存できません。')); }}
                     className="sr-only peer"
                   />
                   <div className="w-11 h-6 bg-surface-variant rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary" />
@@ -363,31 +370,32 @@ export const CustomerProfilePage: React.FC = () => {
                 {
                   icon: 'lock',
                   title: 'パスワード・ログイン管理',
-                  sub: 'セキュリティ設定',
-                  action: () => navigate('/auth'),
+                  sub: 'この画面では利用できません',
+                  action: undefined,
                 },
                 {
                   icon: 'store',
                   title: 'よく行く店舗の設定',
-                  sub: '現在 1店舗 登録 (最大3店舗)',
+                  sub: '表示する店舗を選択',
                   action: () => setStoreModalOpen(true),
                 },
                 {
                   icon: 'notifications_active',
                   title: '通知・タイムセール設定',
-                  sub: '見切り品・AI献立プッシュ ON',
-                  action: () => setSavedNotice(true),
+                  sub: 'この画面では利用できません',
+                  action: undefined,
                 },
                 {
                   icon: 'no_meals',
                   title: 'アレルゲン・苦手な食材',
-                  sub: 'AI献立提案の自動最適化',
-                  action: () => navigate('/ai-recipes'),
+                  sub: 'この画面では利用できません',
+                  action: undefined,
                 },
               ].map((item) => (
                 <button
                   key={item.title}
                   type="button"
+                  disabled={!item.action}
                   onClick={item.action}
                   className="w-full text-left group flex items-center justify-between p-space-sm rounded-lg hover:bg-surface-container-low transition-colors cursor-pointer"
                 >
@@ -421,15 +429,14 @@ export const CustomerProfilePage: React.FC = () => {
             </div>
             <div className="space-y-space-xs font-body-sm text-body-sm">
               {[
-                { icon: 'local_convenience_store', label: '店頭でのご利用ガイド', to: '/' },
-                { icon: 'quiz', label: 'よくあるご質問 (FAQ)', to: '/' },
-                { icon: 'mail', label: 'お問い合わせフォーム', to: '/store/settings' },
-                { icon: 'policy', label: '利用規約・プライバシーポリシー', to: '/' },
+                { icon: 'local_convenience_store', label: '店頭でのご利用ガイド' },
+                { icon: 'quiz', label: 'よくあるご質問 (FAQ)' },
+                { icon: 'mail', label: 'お問い合わせフォーム' },
+                { icon: 'policy', label: '利用規約・プライバシーポリシー' },
               ].map((item) => (
-                <Link
+                <div
                   key={item.label}
-                  to={item.to}
-                  className="flex items-center justify-between p-space-sm rounded-lg hover:bg-surface-container-low text-on-surface transition-colors"
+                  className="flex items-center justify-between p-space-sm rounded-lg text-on-surface-variant"
                 >
                   <span className="flex items-center gap-space-xs font-medium">
                     <span className="material-symbols-outlined text-[18px] text-primary">
@@ -438,18 +445,15 @@ export const CustomerProfilePage: React.FC = () => {
                     {item.label}
                   </span>
                   <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
-                    chevron_right
+                    info
                   </span>
-                </Link>
+                </div>
               ))}
             </div>
             <div className="pt-space-xs">
               <button
                 type="button"
-                onClick={() => {
-                  setLoggedIn(false);
-                  navigate('/auth');
-                }}
+                onClick={() => { void logout().then(() => navigate('/auth')).catch((error) => setProfileError(error instanceof Error ? error.message : 'ログアウトできません。')); }}
                 className="w-full flex items-center justify-center gap-space-xs py-2 px-space-md rounded-lg text-error hover:bg-error-container/40 transition-colors font-body-sm text-body-sm font-medium cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">logout</span>

@@ -3,19 +3,32 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 
 export const AccountAccessPage: React.FC = () => {
-  const { setLoggedIn } = useApp();
+  const { login, register } = useApp();
   const navigate = useNavigate();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [name, setName] = useState('佐藤 陽子');
-  const [email, setEmail] = useState('yoko.sato@example.jp');
-  const [password, setPassword] = useState('foodrescue2025');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoggedIn(true, mode === 'register' ? name : undefined, email);
-    navigate('/mypage');
+    setSubmitting(true);
+    setError('');
+    try {
+      if (mode === 'register') {
+        const parts = name.trim().split(/\s+/);
+        await register(email, password, { family: parts[0] || '', given: parts.slice(1).join(' ') || parts[0] || '' });
+        navigate('/mypage');
+      } else {
+        const current = await login(email, password);
+        navigate(current.profile?.role === 'shop' ? '/store' : '/mypage');
+      }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '認証できませんでした。'); }
+    finally { setSubmitting(false); }
   };
 
   return (
@@ -63,6 +76,7 @@ export const AccountAccessPage: React.FC = () => {
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="flex flex-col gap-space-md">
+          {error && <p role="alert" className="text-error font-body-sm">{error}</p>}
           {mode === 'register' && (
             <div className="flex flex-col gap-1">
               <label className="font-body-sm font-bold text-on-surface">ニックネーム / お名前</label>
@@ -114,9 +128,10 @@ export const AccountAccessPage: React.FC = () => {
 
           <button
             type="submit"
+            disabled={submitting}
             className="w-full py-3 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-body-lg font-bold shadow-md transition-colors cursor-pointer"
           >
-            {mode === 'login' ? 'ログインして続ける' : '無料でアカウントを作成'}
+            {submitting ? '処理中…' : mode === 'login' ? 'ログインして続ける' : '無料でアカウントを作成'}
           </button>
         </form>
 
@@ -137,13 +152,11 @@ export const AccountAccessPage: React.FC = () => {
             <button
               key={btn.label}
               type="button"
-              onClick={() => {
-                setLoggedIn(true);
-                navigate('/mypage');
-              }}
+              disabled
+              title="外部アカウント連携は利用できません"
               className={`w-full py-2.5 rounded-xl font-body-sm font-bold transition-opacity hover:opacity-90 cursor-pointer ${btn.bg}`}
             >
-              {btn.label}
+              {btn.label}（利用不可）
             </button>
           ))}
         </div>
@@ -153,9 +166,7 @@ export const AccountAccessPage: React.FC = () => {
       <div className="bg-primary-fixed/40 rounded-2xl p-space-md flex items-center gap-space-sm">
         <span className="material-symbols-outlined text-primary text-[26px] shrink-0">redeem</span>
         <div>
-          <span className="font-body-sm font-bold text-on-primary-fixed block">
-            初回登録で「3品セット割 ¥100引」クーポン進呈
-          </span>
+          <span className="font-body-sm font-bold text-on-primary-fixed block">レシピに合う食材セットとクーポンを確認できます</span>
           <span className="font-label-caption text-on-primary-fixed-variant">
             加盟スーパーの店頭レジで今日からすぐにご利用いただけます
           </span>
@@ -166,7 +177,7 @@ export const AccountAccessPage: React.FC = () => {
       <div className="text-center flex flex-col items-center gap-2 font-label-caption text-on-surface-variant">
         <div className="flex items-center gap-1">
           <span className="material-symbols-outlined text-[15px] text-primary">lock</span>
-          <span>通信はSSLにより暗号化保護されています</span>
+          <span>セッション認証とCSRF保護を使用しています</span>
         </div>
         <Link to="/store" className="text-primary font-bold hover:underline">
           店舗スタッフの方はこちら（店舗管理システムへ）

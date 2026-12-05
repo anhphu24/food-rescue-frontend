@@ -1,48 +1,45 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { calculateRecipeSetPricing, calculateTaxInclusivePrice } from '../../utils/foodRescueLogic';
+import { calculateRecipeSetPricing } from '../../utils/foodRescueLogic';
+import { productImageFallback } from '../../api/adapters';
 
-const C06_IMAGES = {
-  beef: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBD6duvvefBAQAnS80o9MyL_aazdgwIYK4XwCKK6MVgY2yP-o-Kb9aVluVP-GtP1t1l9pJvLgbOrrUh9n3BQAMavMG6iH4spL1MOvM0rE3vt0smWtZRBMZRMC8vhAIxRJkoyizu6m5tNQDYOqohNaXaqpfSzCZ09acORJ5YNik68gKJbsS19OiSNoHParLCWyXJlXZsEbt0SmtGTx5MTXXLT0tdDfhwo5yr3r4bYqnj',
-  onion:
-    'https://lh3.googleusercontent.com/aida-public/AB6AXuCR1JHRQCCIQtbVWb7qLWEARDPqfl3HwmdTc5Ozc5DkN-YGw_EpG6LCj1ooc4pQOdhjgpr7ju38NcG6D_GfdryJcm6OCokyNwzk0NhPJTrWMCQHgZT23qj6z1MqBHjAhLqrqzDgZ8fdt46lDKarkh5EBmorGl9HfE7OpX5jKn7dfHVJKj7xGfiiDnN06_az-kTDPzj1sgTR7DnKyniRRgcuAxW2yXJsGca5oVd204Ts',
-  ginger:
-    'https://lh3.googleusercontent.com/aida-public/AB6AXuAngc-eWh3VmSxscM8x5whHWW6sBdHRoFIE9HfkI2Nryf8PlU0e7UrEuKHbGjpnAjiNUP1cdOc7qYhj-CO62gA-tjnv9ecHVyolfT8ZRCZPiaiMNoGhQbPgTXR_H2rE-AyQl-4xDXkjA_KrOZ0tDin1CG0dIVFUhtz3gPzyQA1IPeA3o21Cf_GZzwm2Hq4c0HxEF1tPSwgia4RScy28Ac8YRpaZOLbUjqzo03QUr-8p',
-};
 
 export const CouponConfirmationPage: React.FC = () => {
-  const { selectedStore, recipes, pendingCouponSelection, acquireCouponFromRecipe } = useApp();
+  const { selectedStore, recipes, couponTemplates, coupons, pendingCouponSelection, issueRecipeCoupon, apiError, customerLoading } = useApp();
   const [claiming, setClaiming] = useState(false);
   const [claimedCouponId, setClaimedCouponId] = useState<string | null>(null);
+  const [claimError, setClaimError] = useState('');
 
-  const recipe =
-    recipes.find((r) => r.id === pendingCouponSelection?.recipeId) || recipes[0];
-  const mainIngredient = recipe.ingredients.find((ingredient) => ingredient.group === 'main');
-  const recommended = recipe.ingredients.filter((ingredient) => ingredient.group === 'recommended');
+  const recipe = recipes.find((r) => r.id === pendingCouponSelection?.recipeId);
+  if (!recipe) return <div className="max-w-6xl mx-auto p-space-lg" role="status">{customerLoading ? 'レシピを読み込み中…' : apiError || 'レシピセットが見つかりません。'} <Link to="/ai-recipes">レシピを探す</Link></div>;
+  const selectedIngredients = recipe.ingredients.filter((ingredient) => ingredient.group === 'main'
+    || pendingCouponSelection?.selectedIngredientIds.includes(ingredient.id));
+  const claimedCoupon = coupons.find((coupon) => coupon.id === claimedCouponId);
+  const selectedProducts = new Set([...(pendingCouponSelection?.selectedIngredientIds || []),
+    ...recipe.ingredients.filter((ingredient) => ingredient.group === 'main').map((ingredient) => ingredient.id)].map(Number));
+  const template = couponTemplates.find((item) => item.recipe_id === Number(recipe.id)
+    && item.target_products.every((target) => !target.required || selectedProducts.has(target.product_id))
+    && recipe.ingredients.filter((ingredient) => selectedProducts.has(Number(ingredient.id)))
+      .reduce((total, ingredient) => total + (item.target_products.find((target) => target.product_id === Number(ingredient.id))?.required_quantity || 1), 0)
+      >= (item.min_required_items ?? 0));
+  const discountLabel = template ? `${template.discount_kind === 'yen' ? '¥' : ''}${Number(template.discount_value).toLocaleString('ja-JP')}${template.discount_kind === 'percent' ? '%' : '引き'}` : 'クーポン条件を確認';
   const pricing = calculateRecipeSetPricing(
     recipe.ingredients,
-    pendingCouponSelection?.selectedIngredientIds || recommended.map((ingredient) => ingredient.id),
-    recipe.setDiscountYen,
+    pendingCouponSelection?.selectedIngredientIds || [],
+    0,
   );
-  const selectionValid = Boolean(
-    pendingCouponSelection &&
-    recipe.id === pendingCouponSelection.recipeId &&
-    calculateRecipeSetPricing(
-      recipe.ingredients,
-      pendingCouponSelection.selectedIngredientIds,
-      recipe.setDiscountYen,
-    ).isEligibleForSetCoupon,
-  );
+  const selectionValid = Boolean(pendingCouponSelection && recipe.id === pendingCouponSelection.recipeId && template);
 
-  const handleClaim = () => {
+  const handleClaim = async () => {
     if (claiming || claimedCouponId || !selectionValid || !pendingCouponSelection) return;
     setClaiming(true);
-    setTimeout(() => {
-      const created = acquireCouponFromRecipe(recipe.id, pendingCouponSelection.selectedIngredientIds);
-      setClaiming(false);
-      setClaimedCouponId(created?.id || null);
-    }, 350);
+    setClaimError('');
+    try {
+      const created = await issueRecipeCoupon(recipe.id, pendingCouponSelection.selectedIngredientIds);
+      setClaimedCouponId(created.id);
+    } catch (error) { setClaimError(error instanceof Error ? error.message : 'クーポンを取得できません。'); }
+    finally { setClaiming(false); }
   };
 
   return (
@@ -59,10 +56,10 @@ export const CouponConfirmationPage: React.FC = () => {
         <div className="inline-flex items-center gap-space-xs px-space-sm py-1 rounded-full bg-surface-container-high text-on-surface">
           <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
           <span className="font-body-sm text-body-sm font-medium">
-            {selectedStore.name} リアルタイム在庫連動中
+            {selectedStore.name} の掲載商品
           </span>
           <span className="text-label-caption text-on-surface-variant font-label-caption">
-            18:42 更新
+            店頭でご確認ください
           </span>
         </div>
       </div>
@@ -131,8 +128,8 @@ export const CouponConfirmationPage: React.FC = () => {
           レシピセット割引クーポンの取得確認
         </h1>
         <p className="font-body-md text-body-md text-on-surface-variant mt-space-xs">
-          対象の食材3点を店内の各売り場でお選びいただき、レジでバーコードを提示することで、お会計時に
-          <strong className="text-secondary font-bold">一括 ¥{recipe.setDiscountYen} 引き</strong>が適用されます。
+          対象食材を選び、レジで店舗スタッフにクーポンを提示してください。
+          <strong className="text-secondary font-bold">{discountLabel}</strong>の条件を確認できます。
         </p>
       </div>
 
@@ -147,10 +144,10 @@ export const CouponConfirmationPage: React.FC = () => {
               <div className="flex items-start justify-between gap-space-sm mb-space-sm flex-wrap">
                 <span className="px-space-sm py-1 rounded-md bg-secondary text-on-secondary font-label-badge text-label-badge font-bold inline-flex items-center gap-space-xs">
                   <span className="material-symbols-outlined text-[14px]">confirmation_number</span>
-                  <span>店頭レスキュー限定 3点まとめ買いセット割</span>
+                  <span>店頭で購入内容を確認</span>
                 </span>
                 <span className="px-space-sm py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-caption text-label-caption font-bold">
-                  CO₂ 約{Math.round(recipe.co2ReductionKg * 1000)}g削減
+                  食品ロス削減にご協力ください
                 </span>
               </div>
               <h2 className="font-headline-lg text-headline-lg text-on-surface leading-tight mb-space-xs">
@@ -167,12 +164,11 @@ export const CouponConfirmationPage: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex items-baseline text-secondary">
-                  <span className="font-headline-md text-headline-md font-bold">-¥</span>
                   <span className="font-label-numeric-lg text-[40px] leading-none font-bold tracking-tight">
-                    100
+                    {discountLabel}
                   </span>
                   <span className="font-label-badge text-label-badge ml-1 text-on-secondary-container font-bold">
-                    （税込相当）
+                    （条件はレジで確認）
                   </span>
                 </div>
               </div>
@@ -188,17 +184,14 @@ export const CouponConfirmationPage: React.FC = () => {
                     schedule
                   </span>
                   <span className="text-on-surface font-medium">有効期限:</span>
-                  <span className="font-bold text-secondary">本日 21:00 まで有効</span>
-                  <span className="text-label-caption text-on-surface-variant">
-                    （精肉売り場の当日消費期限に準ずる）
-                  </span>
+                  <span className="font-bold text-secondary">{claimedCoupon?.validUntilLabel || (template?.valid_until ? new Date(template.valid_until).toLocaleDateString('ja-JP') : '取得後に表示')}</span>
                 </div>
                 <div className="flex items-center gap-space-sm text-on-surface-variant flex-wrap">
                   <span className="material-symbols-outlined text-[18px] text-primary">
                     receipt_long
                   </span>
                   <span className="text-on-surface font-medium">提示方法:</span>
-                  <span>会計時にマイクーポン内のバーコードをレジでスキャン</span>
+                  <span>会計時にマイクーポン内の番号を店舗スタッフに提示</span>
                 </div>
               </div>
             </div>
@@ -208,7 +201,7 @@ export const CouponConfirmationPage: React.FC = () => {
                 FOOD RESCUE VERIFIED SET COUPON
               </span>
               <span className="font-label-numeric-md text-label-caption text-on-surface-variant">
-                ID: RCP-2025-0549
+                ID: {claimedCouponId || '取得後に表示'}
               </span>
             </div>
           </div>
@@ -221,7 +214,7 @@ export const CouponConfirmationPage: React.FC = () => {
                   shopping_basket
                 </span>
                 <h3 className="font-headline-md text-headline-md text-on-surface">
-                  対象商品チェックリスト (合計3点)
+                  対象食材チェックリスト
                 </h3>
               </div>
               <span className="font-body-sm text-body-sm text-on-surface-variant">
@@ -230,134 +223,52 @@ export const CouponConfirmationPage: React.FC = () => {
             </div>
 
             <div className="space-y-space-sm">
-              <div className="flex items-center gap-space-md p-space-sm rounded-lg bg-surface-container-low/60 hover:bg-surface-container-low transition-colors">
-                <img
-                  alt={mainIngredient?.name || recipe.mainIngredientName}
-                  className="w-16 h-16 rounded-lg object-cover flex-shrink-0"
-                  src={recipe.id === 'recipe-gyudon' ? C06_IMAGES.beef : mainIngredient?.imageUrl || C06_IMAGES.beef}
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-space-xs mb-0.5">
-                    <span className="px-space-xs py-0.5 rounded bg-error text-on-error font-label-badge text-label-caption font-bold">
-                      見切り品 30% OFF
-                    </span>
-                    <span className="px-space-xs py-0.5 rounded bg-surface-container text-on-surface font-label-caption text-label-caption">
-                      {mainIngredient?.aisleLabel || '店頭'}
-                    </span>
+              {selectedIngredients.map((ingredient) => (
+                <div key={ingredient.id} className="flex items-center gap-space-md p-space-sm rounded-lg bg-surface-container-low/60 hover:bg-surface-container-low transition-colors">
+                  <img alt={ingredient.name} className="w-16 h-16 rounded-lg object-cover flex-shrink-0" src={ingredient.imageUrl || productImageFallback} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-space-xs mb-0.5">
+                      {ingredient.isDiscounted && <span className="px-space-xs py-0.5 rounded bg-error text-on-error font-label-badge text-label-caption font-bold">見切り品</span>}
+                      <span className="px-space-xs py-0.5 rounded bg-surface-container text-on-surface font-label-caption text-label-caption">{ingredient.aisleLabel || '店頭'}</span>
+                    </div>
+                    <p className="font-body-md text-body-md font-bold text-on-surface truncate">{ingredient.name}</p>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant">
+                      {ingredient.expiryDate ? '期限: ' + new Date(ingredient.expiryDate).toLocaleDateString('ja-JP') + ' / ' : ''}店頭在庫をご確認ください
+                    </p>
                   </div>
-                  <p className="font-body-md text-body-md font-bold text-on-surface truncate">
-                    {mainIngredient?.name || recipe.mainIngredientName}
-                  </p>
-                  <p className="font-body-sm text-body-sm text-on-surface-variant">
-                    消費期限: 本日22:00まで / 店頭在庫 残り5点
-                  </p>
-                </div>
-                <div className="text-right flex-shrink-0">
-                  <span className="block line-through text-outline font-label-numeric-md text-body-sm">
-                    ¥{mainIngredient?.originalPrice.toLocaleString() || '0'}
-                  </span>
-                  <span className="font-label-numeric-md text-label-numeric-md text-on-surface font-bold">
-                    ¥{mainIngredient?.price.toLocaleString() || '0'}
-                  </span>
-                  <span className="text-label-caption text-on-surface-variant font-label-caption block">
-                    税抜
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-space-md p-space-sm rounded-lg bg-surface-container-low/60 hover:bg-surface-container-low transition-colors">
-                <img
-                  alt={recommended[0]?.name || '追加食材'}
-                  className="w-16 h-16 rounded-lg object-cover flex-shrink-0"
-                  src={recipe.id === 'recipe-gyudon' ? C06_IMAGES.onion : recommended[0]?.imageUrl || C06_IMAGES.onion}
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-space-xs mb-0.5">
-                    <span className="px-space-xs py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-badge text-label-caption font-bold">
-                      規格外特価
-                    </span>
-                    <span className="px-space-xs py-0.5 rounded bg-surface-container text-on-surface font-label-caption text-label-caption">
-                      {recommended[0]?.aisleLabel || '店頭'}
-                    </span>
+                  <div className="text-right flex-shrink-0">
+                    {ingredient.originalPrice > ingredient.price && <span className="block line-through text-outline font-label-numeric-md text-body-sm">¥{ingredient.originalPrice.toLocaleString()}</span>}
+                    <span className="font-label-numeric-md text-label-numeric-md text-on-surface font-bold">¥{ingredient.price.toLocaleString()}</span>
+                    <span className="text-label-caption text-on-surface-variant font-label-caption block">税込</span>
                   </div>
-                  <p className="font-body-md text-body-md font-bold text-on-surface truncate">
-                    {recommended[0]?.name || '追加食材'}
-                  </p>
-                  <p className="font-body-sm text-body-sm text-on-surface-variant">
-                    {recommended[0]?.spec || ''}
-                  </p>
                 </div>
-                <div className="text-right flex-shrink-0">
-                  <span className="block line-through text-outline font-label-numeric-md text-body-sm">
-                    ¥{recommended[0]?.originalPrice.toLocaleString() || '0'}
-                  </span>
-                  <span className="font-label-numeric-md text-label-numeric-md text-on-surface font-bold">
-                    ¥{recommended[0]?.price.toLocaleString() || '0'}
-                  </span>
-                  <span className="text-label-caption text-on-surface-variant font-label-caption block">
-                    税抜
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-space-md p-space-sm rounded-lg bg-surface-container-low/60 hover:bg-surface-container-low transition-colors">
-                <img
-                  alt={recommended[1]?.name || '追加食材'}
-                  className="w-16 h-16 rounded-lg object-cover flex-shrink-0"
-                  src={recipe.id === 'recipe-gyudon' ? C06_IMAGES.ginger : recommended[1]?.imageUrl || C06_IMAGES.ginger}
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-space-xs mb-0.5">
-                    <span className="px-space-xs py-0.5 rounded bg-surface-container-highest text-on-surface font-label-caption text-label-caption font-medium">
-                      定番添え物
-                    </span>
-                    <span className="px-space-xs py-0.5 rounded bg-surface-container text-on-surface font-label-caption text-label-caption">
-                      {recommended[1]?.aisleLabel || '店頭'}
-                    </span>
-                  </div>
-                  <p className="font-body-md text-body-md font-bold text-on-surface truncate">
-                    {recommended[1]?.name || '追加食材'}
-                  </p>
-                  <p className="font-body-sm text-body-sm text-on-surface-variant">
-                    {recommended[1]?.spec || ''}
-                  </p>
-                </div>
-                <div className="text-right flex-shrink-0">
-                  <span className="font-label-numeric-md text-label-numeric-md text-on-surface font-bold">
-                    ¥{recommended[1]?.price.toLocaleString() || '0'}
-                  </span>
-                  <span className="text-label-caption text-on-surface-variant font-label-caption block">
-                    税抜
-                  </span>
-                </div>
-              </div>
+              ))}
             </div>
-
             {/* Price Calculation Summary */}
             <div className="mt-space-md pt-space-sm bg-surface-container-low/30 rounded-lg p-space-sm space-y-space-xs">
               <div className="flex justify-between items-center text-body-sm font-body-sm text-on-surface-variant">
-                <span>対象3点 単品通常合計</span>
-                <span className="line-through">¥{pricing.regularTotal.toLocaleString()} (税抜)</span>
+                <span>選択食材の通常価格合計</span>
+                <span className="line-through">¥{pricing.regularTotal.toLocaleString()} (税込)</span>
               </div>
               <div className="flex justify-between items-center text-body-sm font-body-sm text-on-surface">
                 <span>見切り・特価適用後 合計</span>
-                <span className="font-label-numeric-md font-bold">¥{pricing.shelfDiscountTotal.toLocaleString()} (税抜)</span>
+                <span className="font-label-numeric-md font-bold">¥{pricing.shelfDiscountTotal.toLocaleString()} (税込)</span>
               </div>
               <div className="flex justify-between items-center text-body-sm font-body-sm text-secondary font-medium">
                 <span className="flex items-center gap-1">
                   <span className="material-symbols-outlined text-[16px]">local_offer</span>
                   <span>レシピセットまとめ買い割引</span>
                 </span>
-                <span className="font-label-numeric-md font-bold">-¥{pricing.setCouponDiscount.toLocaleString()}</span>
+                <span className="font-label-numeric-md font-bold">{discountLabel}</span>
               </div>
               <div className="h-px bg-outline-variant/40 my-space-xs" />
               <div className="flex justify-between items-baseline pt-space-xs">
                 <div>
                   <span className="font-headline-md text-headline-md text-on-surface">
-                    クーポン適用後 目安価格
+                    店頭表示価格の合計
                   </span>
                   <span className="text-label-caption text-on-surface-variant block">
-                    ※店頭レジにて精算（参考税込: ¥{calculateTaxInclusivePrice(pricing.finalTotal).toLocaleString()}）
+                    ※割引金額は購入商品を店舗スタッフが確認して確定します
                   </span>
                 </div>
                 <div className="text-right">
@@ -365,7 +276,7 @@ export const CouponConfirmationPage: React.FC = () => {
                     ¥{pricing.finalTotal.toLocaleString()}
                   </span>
                   <span className="font-body-sm text-body-sm text-on-surface-variant ml-1 font-normal">
-                    （税抜）
+                    （税込・クーポン適用前）
                   </span>
                 </div>
               </div>
@@ -404,7 +315,7 @@ export const CouponConfirmationPage: React.FC = () => {
                   check_circle
                 </span>
                 <p>
-                  店内の売り場でご自身で商品をカゴに入れ、通常のお会計時にレジにてバーコードを提示してください。
+                  店内の売り場でご自身で商品をカゴに入れ、通常のお会計時にレジでクーポン番号を提示してください。
                 </p>
               </div>
               <div className="flex items-start gap-space-xs">
@@ -422,7 +333,7 @@ export const CouponConfirmationPage: React.FC = () => {
                   check_circle
                 </span>
                 <p>
-                  基本調味料（醤油、みりん、酒、砂糖など）はご家庭の調味料をご利用いただく想定のため、セット割引対象商品には含まれません。
+                  対象商品と必要数量はクーポン条件に従い、店舗スタッフがレジで購入内容を確認します。
                 </p>
               </div>
             </div>
@@ -480,9 +391,10 @@ export const CouponConfirmationPage: React.FC = () => {
 
           {/* Primary Action Area */}
           <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-md flex flex-col gap-space-sm">
+            {claimError && <p role="alert" className="text-error">{claimError}</p>}
             {!selectionValid && !claimedCouponId && (
               <p role="status" className="p-space-sm rounded-lg bg-surface-container-low text-on-surface-variant font-body-sm text-body-sm">
-                クーポンを取得するには、レシピセット詳細で対象食材を3点選んでください。
+                クーポンを取得するには、レシピセット詳細で対象食材を選んでください。
               </p>
             )}
             {!claimedCouponId ? (
@@ -514,7 +426,7 @@ export const CouponConfirmationPage: React.FC = () => {
                   </span>
                 </div>
                 <p className="font-body-sm text-body-sm text-on-primary-container/90 mb-space-sm">
-                  {selectedStore.name}のレジにて「マイクーポン」のバーコードをご提示ください。
+                  {selectedStore.name}のレジで「マイクーポン」の番号をご提示ください。
                 </p>
                 <div className="flex gap-space-xs">
                   <Link
@@ -551,7 +463,7 @@ export const CouponConfirmationPage: React.FC = () => {
         <span>
           ※クーポンの重複取得・転売は固くお断りいたします。1回のお会計につき1回のみ有効です。
         </span>
-        <span className="font-label-numeric-md">Food Rescue System ver 2.4.0</span>
+        <span className="font-label-numeric-md">Food Rescue</span>
       </div>
     </div>
   );
