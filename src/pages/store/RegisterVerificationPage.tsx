@@ -263,9 +263,9 @@ export const RegisterVerificationPage: React.FC = () => {
               </div>
 
               {/* Discount Amount Callout Banner */}
-              <div className="bg-surface-container-high rounded-xl p-space-md flex items-center justify-between">
-                <div className="flex items-center gap-space-md">
-                  <div className="w-12 h-12 rounded-xl bg-secondary flex items-center justify-center text-on-secondary shadow-md">
+              <div className="bg-surface-container-high rounded-xl p-space-md flex flex-col gap-space-sm sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-space-md min-w-0">
+                  <div className="w-12 h-12 rounded-xl bg-secondary flex items-center justify-center text-on-secondary shadow-md shrink-0">
                     <span className="material-symbols-outlined text-[28px]">payments</span>
                   </div>
                   <div className="flex flex-col">
@@ -275,7 +275,7 @@ export const RegisterVerificationPage: React.FC = () => {
                     <span className="font-body-sm text-on-surface">確認した対象商品の税込価格から計算</span>
                   </div>
                 </div>
-                <div className="text-right">
+                <div className="text-right self-end shrink-0 whitespace-nowrap">
                   <span className="font-label-caption text-secondary font-bold">適用割引額</span>
                   <div className="font-headline-xl text-secondary flex items-baseline justify-end gap-0.5">
                     <span className="text-body-lg font-bold">¥</span>
@@ -312,9 +312,9 @@ export const RegisterVerificationPage: React.FC = () => {
                   {checklistItems.map((it, index) => (
                     <div
                       key={it.recipe_set_item_id}
-                      className="group relative flex items-center justify-between p-space-md rounded-xl bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors select-none"
+                      className="group relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-space-sm p-space-md rounded-xl bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors select-none"
                     >
-                      <div className="flex items-center gap-space-md min-w-0">
+                      <div className="flex items-center gap-space-md min-w-0 w-full sm:w-auto">
                         <input
                           type="checkbox"
                           aria-label={`${it.product_name}の購入確認`}
@@ -339,9 +339,9 @@ export const RegisterVerificationPage: React.FC = () => {
                           <span className="font-body-sm text-on-surface-variant">選択数量: {it.selected_quantity}</span>
                         </div>
                       </div>
-                      <div className="text-right shrink-0 pl-space-sm flex flex-wrap gap-space-xs">
-                        <label className="font-body-sm text-on-surface-variant">購入数量<input aria-label={`${it.product_name}の購入数量`} type="number" min={1} max={it.selected_quantity} value={lines[index]?.quantity || ''} disabled={!lines[index]?.checked} onChange={(e) => updateLine(index, { quantity: e.target.value })} className="block w-20 p-space-xs bg-surface-container-lowest rounded-lg text-on-surface" /></label>
-                        <label className="font-body-sm text-on-surface-variant">税込単価（円）<input aria-label={`${it.product_name}の税込単価`} inputMode="decimal" value={lines[index]?.price || ''} disabled={!lines[index]?.checked} onChange={(e) => updateLine(index, { price: e.target.value })} placeholder="0" className="block w-28 p-space-xs bg-surface-container-lowest rounded-lg text-on-surface" /></label>
+                      <div className="w-full sm:w-auto sm:shrink-0 grid grid-cols-2 sm:flex gap-space-xs">
+                        <label className="font-body-sm text-on-surface-variant">購入数量<input aria-label={`${it.product_name}の購入数量`} type="number" min={1} max={it.selected_quantity} value={lines[index]?.quantity || ''} disabled={!lines[index]?.checked} onChange={(e) => updateLine(index, { quantity: e.target.value })} className="block w-full sm:w-20 p-space-xs bg-surface-container-lowest rounded-lg text-on-surface" /></label>
+                        <label className="font-body-sm text-on-surface-variant">税込単価（円）<input aria-label={`${it.product_name}の税込単価`} inputMode="decimal" value={lines[index]?.price || ''} disabled={!lines[index]?.checked} onChange={(e) => updateLine(index, { price: e.target.value })} placeholder="0" className="block w-full sm:w-28 p-space-xs bg-surface-container-lowest rounded-lg text-on-surface" /></label>
                       </div>
                     </div>
                   ))}

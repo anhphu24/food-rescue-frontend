@@ -44,16 +44,16 @@ export const CustomerProfilePage: React.FC = () => {
     <div className="w-full max-w-7xl mx-auto px-margin-mobile lg:px-margin py-space-lg flex flex-col gap-space-lg">
       {/* Profile Hero Card */}
       <section className="bg-gradient-to-r from-primary via-primary-container to-tertiary text-on-primary rounded-2xl p-space-lg shadow-md flex flex-col md:flex-row md:items-center justify-between gap-space-md">
-        <div className="flex items-center gap-space-md">
+        <div className="flex items-center gap-space-md min-w-0">
           <div className="w-16 h-16 rounded-2xl bg-on-primary/20 backdrop-blur-sm flex items-center justify-center text-on-primary font-headline-lg shrink-0">
             {user.name.slice(0, 1)}
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="bg-primary-fixed text-on-primary-fixed font-label-badge px-2.5 py-0.5 rounded-full">会員</span>
               <span className="font-label-caption text-primary-fixed">ID: {user.memberId}</span>
             </div>
-            <h1 className="font-headline-lg text-headline-lg mt-0.5">{user.name} さん</h1>
+            <h1 className="font-headline-lg text-headline-lg mt-0.5 [overflow-wrap:anywhere]">{user.name} さん</h1>
             <p className="font-body-sm text-on-primary-container/90">
               よく利用する店舗: <strong>{selectedStore.name}</strong>
             </p>
