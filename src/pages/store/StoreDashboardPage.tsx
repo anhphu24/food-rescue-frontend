@@ -203,11 +203,15 @@ export const StoreDashboardPage: React.FC = () => {
               <span className="material-symbols-outlined text-[20px]">compost</span>
             </div>
           </div>
-          <div className="my-space-sm flex items-baseline gap-space-xs">
+          <div className="my-space-sm flex flex-wrap items-baseline gap-space-xs">
             <span className="font-headline-xl text-headline-xl text-primary font-bold">{formatKg(dashboard?.food_waste_reduction_kg)}</span>
             <span className="font-body-md text-body-md text-on-surface-variant">kg</span>
-            <span className="ml-auto font-label-badge text-label-badge bg-surface-container text-on-surface-variant px-space-xs py-0.5 rounded">
-              CO₂削減推計 {dashboard?.co2_available ? `${formatKg(dashboard.co2_reduction_kg)}kg` : '係数未設定'}
+            <span className="ml-auto max-w-full text-right break-words font-label-badge text-label-badge bg-surface-container text-on-surface-variant px-space-xs py-0.5 rounded">
+              推定CO₂削減量 {dashboard
+                ? dashboard.co2_available && dashboard.co2_reduction_kg !== null
+                  ? `${formatKg(dashboard.co2_reduction_kg)} kg-CO₂e`
+                  : '算出不可（係数不明）'
+                : '—'}
             </span>
           </div>
           <div className="flex items-center justify-between text-on-surface-variant font-label-caption text-label-caption pt-space-xs">
