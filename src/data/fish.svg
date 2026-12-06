@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="鮮魚のイラスト">
+  <rect width="640" height="480" fill="#e7eeff"/>
+  <ellipse cx="320" cy="403" rx="225" ry="24" fill="#d8e3fb"/>
+  <path d="M472 239c-54-75-146-121-239-84-53 21-90 57-112 84 22 27 59 63 112 84 93 37 185-9 239-84Z" fill="#78a9ba" stroke="#357487" stroke-width="10"/>
+  <path d="m469 239 80-72v144l-80-72Z" fill="#5693a6" stroke="#357487" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M276 172c53 32 53 102 0 134M363 162c51 45 51 111 0 154" fill="none" stroke="#b8d7d8" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="192" cy="222" r="10" fill="#173c4c"/>
+</svg>

@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { api, type Dashboard, type StaffLot } from '../../api/services';
 import { ApiError } from '../../api/client';
 import { useStoreAccess } from '../../layouts/StoreLayout';
+import { formatKg, formatYen } from '../../utils/formatDisplay';
 
 export const StoreDashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -41,7 +42,7 @@ export const StoreDashboardPage: React.FC = () => {
     badgeClass: 'bg-secondary text-on-secondary', name: lot.product.name,
     shelf: lot.shelf_location || '売場未設定', expiry: lot.expiry_date,
     expiryIcon: 'schedule', expiryClass: 'text-error', stock: String(lot.quantity),
-    orig: `¥${lot.regular_price}`, price: `¥${lot.sale_price}`, priceClass: 'text-secondary',
+    orig: `¥${formatYen(lot.regular_price)}`, price: `¥${formatYen(lot.sale_price)}`, priceClass: 'text-secondary',
   }));
 
   const toggleConfirm = (id: string) => {
@@ -184,7 +185,7 @@ export const StoreDashboardPage: React.FC = () => {
             </span>
             <span className="font-body-md text-body-md text-on-surface-variant">件</span>
             <span className="ml-auto text-on-surface-variant font-body-sm text-body-sm">
-              関連売上 ¥{dashboard?.related_sales_revenue_yen ?? '—'}
+              関連売上 ¥{formatYen(dashboard?.related_sales_revenue_yen)}
             </span>
           </div>
           <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
@@ -203,10 +204,10 @@ export const StoreDashboardPage: React.FC = () => {
             </div>
           </div>
           <div className="my-space-sm flex items-baseline gap-space-xs">
-            <span className="font-headline-xl text-headline-xl text-primary font-bold">{dashboard?.food_waste_reduction_kg ?? '—'}</span>
+            <span className="font-headline-xl text-headline-xl text-primary font-bold">{formatKg(dashboard?.food_waste_reduction_kg)}</span>
             <span className="font-body-md text-body-md text-on-surface-variant">kg</span>
             <span className="ml-auto font-label-badge text-label-badge bg-surface-container text-on-surface-variant px-space-xs py-0.5 rounded">
-              CO₂換算 {dashboard?.co2_available ? `${dashboard.co2_reduction_kg}kg` : '設定なし'}
+              CO₂換算 {dashboard?.co2_available ? `${formatKg(dashboard.co2_reduction_kg)}kg` : '設定なし'}
             </span>
           </div>
           <div className="flex items-center justify-between text-on-surface-variant font-label-caption text-label-caption pt-space-xs">
@@ -323,7 +324,7 @@ export const StoreDashboardPage: React.FC = () => {
           {/* Real-Time Register Coupon Usage Log */}
           <div className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg flex flex-col gap-space-md">
             <h2 className="font-headline-md text-on-surface">クーポン利用実績</h2>
-            <p className="font-body-sm text-on-surface-variant">レジで確認・確定された利用 {redeemedTodayCount} 件 ／ 関連売上 ¥{dashboard?.related_sales_revenue_yen ?? '—'}</p>
+            <p className="font-body-sm text-on-surface-variant">レジで確認・確定された利用 {redeemedTodayCount} 件 ／ 関連売上 ¥{formatYen(dashboard?.related_sales_revenue_yen)}</p>
             <p className="font-label-caption text-on-surface-variant">個別の利用履歴一覧はこの画面では表示できません。クーポンの確認はレジ利用確認画面から行ってください。</p>
           </div>
         </div>

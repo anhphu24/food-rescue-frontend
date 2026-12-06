@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="精肉のイラスト">
+  <rect width="640" height="480" fill="#f0f3ff"/>
+  <ellipse cx="320" cy="401" rx="222" ry="25" fill="#d8e3fb"/>
+  <path d="M134 326c-25-51 10-134 77-164 39-18 72-13 118-37 70-37 143-13 174 46 35 67 0 143-64 172-55 24-104 4-153 24-64 25-123 7-152-41Z" fill="#c75a50" stroke="#8f3933" stroke-width="9"/>
+  <path d="M175 295c18-58 64-65 107-74 42-9 78-42 128-36 35 4 58 24 73 52" fill="none" stroke="#f6b6a7" stroke-width="20" stroke-linecap="round"/>
+  <path d="M203 332c45-32 90-14 128-37 42-25 84-14 111-2" fill="none" stroke="#f6b6a7" stroke-width="16" stroke-linecap="round"/>
+</svg>

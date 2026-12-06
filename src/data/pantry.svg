@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="調味料と加工食品のイラスト">
+  <rect width="640" height="480" fill="#f0f3ff"/>
+  <ellipse cx="320" cy="405" rx="209" ry="24" fill="#d8e3fb"/>
+  <path d="M150 175h181l-14 195H164l-14-195Z" fill="#d9a96c" stroke="#8f653c" stroke-width="9" stroke-linejoin="round"/>
+  <path d="M162 209h157M174 319h132" stroke="#f6d9a9" stroke-width="11"/>
+  <path d="M221 154h47v20h-47z" fill="#8f653c"/>
+  <rect x="388" y="138" width="78" height="53" rx="8" fill="#006948"/>
+  <path d="M378 191h98l13 179H365l13-179Z" fill="#f7f1e2" stroke="#4c7560" stroke-width="9" stroke-linejoin="round"/>
+  <rect x="374" y="260" width="106" height="63" fill="#90c9a8"/>
+  <path d="M403 286h50" stroke="#006948" stroke-width="11" stroke-linecap="round"/>
+</svg>

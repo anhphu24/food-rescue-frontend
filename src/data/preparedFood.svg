@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="惣菜と弁当のイラスト">
+  <rect width="640" height="480" fill="#fff5e9"/>
+  <ellipse cx="320" cy="402" rx="218" ry="24" fill="#f4e2cf"/>
+  <rect x="132" y="157" width="376" height="220" rx="35" fill="#354f48" stroke="#234037" stroke-width="10"/>
+  <rect x="153" y="178" width="180" height="177" rx="22" fill="#f7f3e7"/>
+  <rect x="347" y="178" width="140" height="83" rx="18" fill="#ee8752"/>
+  <rect x="347" y="275" width="140" height="80" rx="18" fill="#9bc872"/>
+  <path d="M187 221c28-21 69-20 103 0M186 257c27-19 70-19 103 0M187 294c27-20 68-20 103 0" fill="none" stroke="#d6d0ba" stroke-width="15" stroke-linecap="round"/>
+  <circle cx="393" cy="219" r="20" fill="#f8c66b"/><circle cx="440" cy="219" r="20" fill="#f8c66b"/>
+</svg>

@@ -181,9 +181,9 @@ export const CustomerLayout: React.FC = () => {
       {/* Main Content Area */}
       <main className="w-full pt-16 pb-16 md:pb-0 bg-background min-h-screen flex-1">
         <div className="flex flex-col w-full">
+          <PageScrollRestoration />
           <Suspense fallback={<PageLoading />}>
             <Outlet />
-            <PageScrollRestoration />
           </Suspense>
         </div>
       </main>

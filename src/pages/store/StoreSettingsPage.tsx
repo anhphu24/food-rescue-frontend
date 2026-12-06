@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { api, type Branch, type Dashboard, type Membership } from '../../api/services';
 import { ApiError } from '../../api/client';
 import { useStoreAccess } from '../../layouts/StoreLayout';
+import { formatKg } from '../../utils/formatDisplay';
 
 type SettingsTab = 'basic' | 'rescue' | 'staff' | 'pos';
 
@@ -342,8 +343,8 @@ export const StoreSettingsPage: React.FC = () => {
 
           <div className="col-span-12 lg:col-span-4 flex flex-col gap-space-md">
             <div className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md flex-1">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-space-xs">
+              <div className="flex flex-col items-start gap-space-xs">
+                <div className="flex min-w-0 items-center gap-space-xs">
                   <span className="material-symbols-outlined text-primary text-[20px]">
                     pin_drop
                   </span>
@@ -351,7 +352,7 @@ export const StoreSettingsPage: React.FC = () => {
                     店舗位置・来店検知エリア
                   </span>
                 </div>
-                <span className="font-label-badge bg-surface-container text-on-surface-variant px-space-xs py-0.5 rounded">
+                <span className="shrink-0 font-label-badge bg-surface-container text-on-surface-variant px-space-xs py-0.5 rounded">
                   地図連携なし
                 </span>
               </div>
@@ -361,9 +362,9 @@ export const StoreSettingsPage: React.FC = () => {
                 <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-on-primary shadow-lg z-10">
                   <span className="material-symbols-outlined text-[20px]">shopping_basket</span>
                 </div>
-                <div className="absolute bottom-2 left-2 right-2 bg-surface/90 backdrop-blur-md px-space-sm py-space-xs rounded-lg flex items-center justify-between text-on-surface">
-                  <span className="font-label-caption font-bold">所在地: {branch?.address || '—'}</span>
-                  <span className="font-label-badge text-primary">店舗情報</span>
+                <div className="absolute bottom-2 left-2 right-2 bg-surface/90 backdrop-blur-md px-space-sm py-space-xs rounded-lg flex flex-col items-start gap-space-xs text-on-surface">
+                  <span className="min-w-0 font-label-caption font-bold break-words">所在地: {branch?.address || '—'}</span>
+                  <span className="shrink-0 font-label-badge text-primary">店舗情報</span>
                 </div>
               </div>
 
@@ -380,7 +381,7 @@ export const StoreSettingsPage: React.FC = () => {
                 <span className="font-label-caption text-primary-fixed">
                   確定済み食品ロス削減実績
                 </span>
-                <span className="font-headline-lg font-bold">{dashboard?.food_waste_reduction_kg ?? '—'} kg</span>
+                <span className="font-headline-lg font-bold">{formatKg(dashboard?.food_waste_reduction_kg)} kg</span>
               </div>
               <div className="w-12 h-12 rounded-full bg-primary-container flex items-center justify-center text-on-primary">
                 <span className="material-symbols-outlined text-[24px]">eco</span>

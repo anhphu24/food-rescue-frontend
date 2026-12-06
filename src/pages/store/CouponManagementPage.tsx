@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { api, type Campaign, type StaffProduct, type RecipeSummary, type Dashboard } from '../../api/services';
 import { ApiError } from '../../api/client';
 import { useStoreAccess } from '../../layouts/StoreLayout';
+import { formatPercent, formatYen } from '../../utils/formatDisplay';
 
 type CampaignTab = 'published' | 'draft' | 'ended';
 
@@ -127,7 +128,7 @@ export const CouponManagementPage: React.FC = () => {
           <div className="flex flex-col">
             <span className="font-body-sm text-on-surface-variant">確認済み関連売上</span>
             <div className="flex items-baseline gap-space-xs mt-1">
-              <span className="font-label-numeric-lg text-secondary font-bold">{dashboard ? `¥${dashboard.related_sales_revenue_yen}` : '—'}</span>
+              <span className="font-label-numeric-lg text-secondary font-bold">{dashboard ? `¥${formatYen(dashboard.related_sales_revenue_yen)}` : '—'}</span>
               <span className="font-label-caption text-on-surface-variant">確定済み利用分</span>
             </div>
           </div>
@@ -278,7 +279,7 @@ export const CouponManagementPage: React.FC = () => {
                       <div className="flex items-baseline gap-1 text-secondary font-bold">
                         <span className="font-label-caption">レジで手動適用</span>
                         <span className="font-headline-lg">
-                          {camp.discount_kind === 'yen' ? `¥${camp.discount_value}` : `${camp.discount_value}%`}
+                          {camp.discount_kind === 'yen' ? `¥${formatYen(camp.discount_value)}` : `${formatPercent(camp.discount_value)}%`}
                         </span>
                         <span className="font-body-sm">
                           {camp.discount_kind === 'yen' ? '引' : 'OFF'}

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="ベーカリーのイラスト">
+  <rect width="640" height="480" fill="#fff4e9"/>
+  <ellipse cx="320" cy="405" rx="215" ry="23" fill="#f1dfce"/>
+  <path d="M142 331c-16-54 24-112 77-119 12-59 78-91 124-60 49-24 105 8 114 61 52 16 71 61 57 118-7 30-33 48-65 48H208c-32 0-57-18-66-48Z" fill="#d7904c" stroke="#9d5b2f" stroke-width="10"/>
+  <path d="M214 240c-14 39-12 84 8 120M315 181c-25 49-25 124 3 178M418 230c15 40 15 87-4 130" fill="none" stroke="#f2c385" stroke-width="18" stroke-linecap="round"/>
+</svg>

@@ -21,7 +21,7 @@ export const AccountAccessPage: React.FC = () => {
     try {
       if (mode === 'register') {
         const parts = name.trim().split(/\s+/);
-        await register(email, password, { family: parts[0] || '', given: parts.slice(1).join(' ') || parts[0] || '' });
+        await register(email, password, { family: parts[0] || '', given: parts.slice(1).join(' ') });
         navigate('/mypage');
       } else {
         const current = await login(email, password);

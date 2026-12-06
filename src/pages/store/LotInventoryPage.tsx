@@ -354,7 +354,7 @@ export const LotInventoryPage: React.FC = () => {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left font-body-sm">
+              <table className="w-full min-w-[1100px] lg:min-w-0 text-left font-body-sm whitespace-nowrap">
                 <thead>
                   <tr className="bg-surface-container text-on-surface-variant font-label-badge uppercase tracking-wider">
                     <th className="py-3 px-4 font-bold">ロット番号</th>

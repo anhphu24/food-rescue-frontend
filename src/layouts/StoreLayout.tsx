@@ -251,9 +251,9 @@ export const StoreLayout: React.FC = () => {
         </header>
 
         <main className="relative pt-16 w-full bg-surface min-h-screen">
+          <PageScrollRestoration />
           <Suspense fallback={<PageLoading />}>
             <Outlet context={access} />
-            <PageScrollRestoration />
           </Suspense>
         </main>
       </div>

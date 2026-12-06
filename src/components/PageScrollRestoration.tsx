@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 
@@ -11,11 +11,20 @@ export function PageScrollRestoration() {
   const navigationType = useNavigationType();
   const { getCustomerScroll } = useApp();
 
+  useEffect(() => {
+    const previous = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'manual';
+    return () => { window.history.scrollRestoration = previous; };
+  }, []);
+
   useLayoutEffect(() => {
     const previousY = navigationType === 'POP' && preservesCustomerScroll(location.pathname)
       ? getCustomerScroll(location.key)
       : undefined;
-    window.scrollTo(0, previousY ?? 0);
+    const targetY = previousY ?? 0;
+    window.scrollTo(0, targetY);
+    const frame = window.requestAnimationFrame(() => window.scrollTo(0, targetY));
+    return () => window.cancelAnimationFrame(frame);
   }, [getCustomerScroll, location.key, location.pathname, navigationType]);
 
   return null;

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="乳製品と卵のイラスト">
+  <rect width="640" height="480" fill="#eef3ff"/>
+  <ellipse cx="320" cy="406" rx="208" ry="24" fill="#d8e3fb"/>
+  <path d="M185 163h147l18 49v162H167V212l18-49Z" fill="#ffffff" stroke="#6483a4" stroke-width="9" stroke-linejoin="round"/>
+  <path d="M185 163v-33h147v33M167 226h183" fill="none" stroke="#6483a4" stroke-width="9"/>
+  <path d="M221 267c16-19 52-19 68 0 13 16 5 48-34 63-39-15-47-47-34-63Z" fill="#90c9a8"/>
+  <path d="M396 252c10-36 28-54 51-54s41 18 51 54c11 41-2 113-51 113s-62-72-51-113Z" fill="#f7e3b6" stroke="#c79c65" stroke-width="9"/>
+</svg>

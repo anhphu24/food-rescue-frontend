@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { productImageFallback } from '../../api/adapters';
+import { productCategoryImage } from '../../api/adapters';
 import type { ProductCategory, ProductMaster } from '../../types';
 import { calculateTaxInclusivePrice, findMasterByJan, validateJanCode } from '../../utils/foodRescueLogic';
 import { api, type StaffProduct } from '../../api/services';
@@ -33,7 +33,7 @@ export const ProductMasterPage: React.FC = () => {
       category: item.category as ProductCategory, categoryCode, standardPriceExclTax: base,
       standardPriceInclTax: calculateTaxInclusivePrice(base, tax), taxRate: tax,
       aiRole: (item.default_recipe_role === 'sub' || item.default_recipe_role === 'seasoning' ? item.default_recipe_role : 'main'),
-      imageUrl: productImageFallback, description: item.description, activeLotCount: 0, status: item.active ? 'active' : 'inactive' };
+      imageUrl: productCategoryImage(item.category), description: item.description, activeLotCount: 0, status: item.active ? 'active' : 'inactive' };
   }), [serverProducts]);
 
   useEffect(() => {
@@ -190,11 +190,11 @@ export const ProductMasterPage: React.FC = () => {
       {/* Product Master Table */}
       <div className="bg-surface-container-lowest rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left font-body-sm">
+          <table className="w-full min-w-[1000px] lg:min-w-0 text-left font-body-sm whitespace-nowrap">
             <thead className="bg-surface-container text-on-surface-variant font-label-badge uppercase tracking-wider">
               <tr>
                 <th className="py-3.5 px-4">商品マスター / JANコード</th>
-                <th className="py-3.5 px-4">カテゴリー</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">カテゴリー</th>
                 <th className="py-3.5 px-4">規格・産地</th>
                 <th className="py-3.5 px-4">標準価格 (税込 / 税抜)</th>
                 <th className="py-3.5 px-4">AI献立ロール</th>
@@ -220,8 +220,8 @@ export const ProductMasterPage: React.FC = () => {
                       </div>
                     </div>
                   </td>
-                  <td className="py-3.5 px-4">
-                    <span className="bg-surface-container text-on-surface-variant font-label-badge px-2 py-0.5 rounded-full">
+                  <td className="py-3.5 px-4 whitespace-nowrap">
+                    <span className="bg-surface-container text-on-surface-variant font-label-badge px-2 py-0.5 rounded-full whitespace-nowrap">
                       {m.category}
                     </span>
                   </td>
