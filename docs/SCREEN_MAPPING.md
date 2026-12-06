@@ -7,7 +7,7 @@ The approved Google AI Studio frontend at [source commit `9ab023a`](https://gith
 | C01 | `/#/` | `/#/c01` | `customer/HomePage.tsx` | Home, nearby stores, featured products |
 | C02 | `/#/products` | `/#/c02` | `customer/ProductSearchPage.tsx` | Search and filter store products |
 | C03 | `/#/products/:lotId` | `/#/c03` | `customer/ProductDetailPage.tsx` | Product detail, price and availability |
-| C04 | `/#/ai-recipes` | `/#/c04`, `/#/c04_ai` | `customer/AIRecipePage.tsx` | Recipe suggestions |
+| C04 | `/#/ai-recipes` | `/#/c04`, `/#/c04_ai` | `customer/AIRecipePage.tsx` | Approved branch recipes; signed-in refresh requests AI ranking, with stored-recipe fallback |
 | C05 | `/#/recipe-set/:recipeId` | `/#/c05` | `customer/RecipeSetDetailPage.tsx` | Recipe ingredients and store lots |
 | C06 | `/#/coupon-confirm` | `/#/c06` | `customer/CouponConfirmationPage.tsx` | Coupon acquisition confirmation |
 | C07 | `/#/my-coupons` | `/#/c07` | `customer/MyCouponsPage.tsx` | Customer coupon list |

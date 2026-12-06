@@ -1,5 +1,5 @@
 import { queryString, requestApi } from './client';
-import type { Branch, Campaign, Coupon, CouponTemplate, CouponVerification, CustomerProfile, Dashboard, Membership, Page, PublicLot, RecipeDetail, RecipePreview, RecipeSet, RecipeSummary, Redemption, SavedRecipe, Session, StaffLot, StaffProduct } from './types';
+import type { Branch, Campaign, Coupon, CouponTemplate, CouponVerification, CustomerProfile, Dashboard, Membership, Page, PublicLot, RecipeDetail, RecipePreview, RecipeRecommendation, RecipeSet, RecipeSummary, Redemption, SavedRecipe, Session, StaffLot, StaffProduct } from './types';
 
 const branch = (id: number | string) => `/branches/${encodeURIComponent(String(id))}`;
 
@@ -34,6 +34,7 @@ export const api = {
   },
   recipes: {
     list: (id: number | string, params: { q?: string; source?: 'ai' | 'editorial'; page?: number; page_size?: number } = {}) => requestApi<Page<RecipeSummary>>(`${branch(id)}/recipes${queryString(params)}`),
+    recommend: (id: number | string, productIds: number[] = []) => requestApi<RecipeRecommendation>(`${branch(id)}/recipes/ai/recommendations`, { method: 'POST', body: { product_ids: productIds } }),
     detail: (id: number | string) => requestApi<RecipeDetail>(`/recipes/${encodeURIComponent(String(id))}`),
     preview: (branchId: number | string, recipeId: number | string) => requestApi<RecipePreview>(`${branch(branchId)}/recipes/${encodeURIComponent(String(recipeId))}/preview`),
     saved: (page = 1) => requestApi<Page<SavedRecipe>>(`/me/saved-recipes${queryString({ page })}`),

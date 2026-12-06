@@ -8,6 +8,7 @@ export interface StaffProduct extends Product { origin: string | null; default_p
 export interface PublicLot { id: number; branch_id: number; product: Product; regular_price: string; sale_price: string; expiry_date: string; date_kind: string; availability: string }
 export interface StaffLot extends Omit<PublicLot, 'product' | 'availability'> { product_id: number; product: StaffProduct; lot_code: string; quantity: number; expiry_time: string | null; active: boolean; shelf_location: string | null; waste_reduction_eligible: boolean; recommendation_enabled: boolean; featured_rank: number | null }
 export interface RecipeSummary { id: number; title: string; subtitle: string | null; description: string; source: 'ai' | 'editorial'; cook_minutes: number | null; servings: number | null; difficulty: string | null; category_tag: string | null; created_at: string }
+export interface RecipeRecommendation { mode: 'live_ai' | 'stored_fallback'; recipes: RecipeSummary[]; message: string | null }
 export interface RecipeIngredient { id: number; product_id: number; product_name: string; quantity_label: string; required: boolean; ingredient_role: string | null; sort_order: number }
 export interface RecipeStep { step_number: number; title: string; description: string; duration_minutes: number | null }
 export interface RecipeDetail extends RecipeSummary { instructions: string; ingredients: RecipeIngredient[]; steps: RecipeStep[] }

@@ -1,18 +1,33 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { api } from '../../api/services';
+import type { RecipeRecommendation } from '../../api/types';
 
 const RECIPE_IMAGE = 'https://lh3.googleusercontent.com/aida-public/AB6AXuATsXIwwo-pAMTGHj_Y_GQWW-X0waB60Herzlu6fmJh9Il74DrrOewDQVYVkmCo7skdnsRnZtwn4NAcaa-EQUAmY1Y8T3rwALzH14aEsIcWjCtWcKbKjIdVhBX42UxcQY9SwuvnuFbhWeusKgJ0kj5t5LWrEC8UgHy84RtVnahqDwUWYdKWJvNE7bTSurES4PujTs6A899mUyn-AqPNm4b-BI3JencDn_joiuLhxCo_';
 
 export const AIRecipePage: React.FC = () => {
   const [searchParams] = useSearchParams();
-  const { selectedStore, storeLots, recipes, couponTemplates, toggleSaveRecipe, recipeFilterTab: activeTab, setRecipeFilterTab: setActiveTab, refreshCustomerData, apiError, customerLoading } = useApp();
+  const { selectedStore, storeLots, recipes, couponTemplates, toggleSaveRecipe, recipeFilterTab: activeTab, setRecipeFilterTab: setActiveTab, refreshCustomerData, apiError, customerLoading, session } = useApp();
   const selectedLot = storeLots.find((lot) => lot.id === searchParams.get('lot'));
   const savedRecipeIds = recipes.filter((r) => r.saved).map((r) => r.id);
   const [refreshing, setRefreshing] = useState(false);
+  const [recommendation, setRecommendation] = useState<RecipeRecommendation | null>(null);
+  const [recommendationMessage, setRecommendationMessage] = useState<string | null>(null);
+  const recommendationRequest = useRef(0);
 
-  const visibleRecipes = recipes.filter((recipe) => !selectedLot || recipe.ingredients.some((ingredient) =>
-    ingredient.id === selectedLot.productId)).map((recipe) => {
+  useEffect(() => {
+    recommendationRequest.current += 1;
+    setRefreshing(false);
+    setRecommendation(null);
+    setRecommendationMessage(null);
+    return () => { recommendationRequest.current += 1; };
+  }, [selectedStore.id, selectedLot?.id, session?.user.id]);
+
+  const recommendedIds = recommendation?.recipes.map((recipe) => String(recipe.id));
+  const visibleRecipes = recipes.filter((recipe) => recommendedIds
+    ? recommendedIds.includes(recipe.id)
+    : !selectedLot || recipe.ingredients.some((ingredient) => ingredient.id === selectedLot.productId)).map((recipe) => {
     const template = couponTemplates.find((item) => item.recipe_id === Number(recipe.id));
     return ({
     id: recipe.id, title: recipe.title, desc: recipe.subtitle, img: recipe.imageUrl || RECIPE_IMAGE,
@@ -27,12 +42,39 @@ export const AIRecipePage: React.FC = () => {
     if (activeTab === 'quick') return a.timeMinutes - b.timeMinutes;
     if (activeTab === 'saving') return b.discountYen - a.discountYen;
     if (activeTab === 'healthy') return Number(b.healthy) - Number(a.healthy);
+    if (recommendedIds) return recommendedIds.indexOf(a.id) - recommendedIds.indexOf(b.id);
     return 0;
   });
 
   const handleRefresh = async () => {
+    if (refreshing) return;
+    const requestId = ++recommendationRequest.current;
     setRefreshing(true);
-    try { await refreshCustomerData(); } finally { setRefreshing(false); }
+    setRecommendationMessage(null);
+    try {
+      if (session?.profile?.role !== 'customer') {
+        await refreshCustomerData();
+        if (requestId !== recommendationRequest.current) return;
+        setRecommendation(null);
+        setRecommendationMessage('AI提案を利用するにはログインしてください。保存済みレシピを表示しています。');
+        return;
+      }
+      const result = await api.recipes.recommend(selectedStore.id,
+        selectedLot ? [Number(selectedLot.productId)] : []);
+      if (requestId !== recommendationRequest.current) return;
+      await refreshCustomerData();
+      if (requestId !== recommendationRequest.current) return;
+      setRecommendation(result);
+      setRecommendationMessage(result.mode === 'live_ai'
+        ? 'AIが店舗の在庫から承認済みレシピを選びました。'
+        : result.message || 'AIサービスを利用できないため、承認済みレシピを表示しています。');
+    } catch {
+      if (requestId !== recommendationRequest.current) return;
+      await refreshCustomerData();
+      if (requestId !== recommendationRequest.current) return;
+      setRecommendation(null);
+      setRecommendationMessage('AI提案を利用できません。承認済みレシピを表示しています。時間をおいて再試行してください。');
+    } finally { if (requestId === recommendationRequest.current) setRefreshing(false); }
   };
 
   return (
@@ -95,7 +137,7 @@ export const AIRecipePage: React.FC = () => {
               今日、何を作りますか？
             </h1>
             <p className="font-body-lg text-body-lg text-on-surface-variant leading-relaxed">
-              店舗で購入できる食材に合わせた保存済みレシピをご案内します。食材と価格を確認して、料理を選びましょう。
+              店舗で購入できる食材に合わせたレシピをご案内します。食材と価格を確認して、料理を選びましょう。
             </p>
 
             {/* Metric highlights pill row */}
@@ -195,6 +237,8 @@ export const AIRecipePage: React.FC = () => {
             <button
               type="button"
               onClick={handleRefresh}
+              disabled={refreshing}
+              aria-busy={refreshing}
               className="group flex items-center gap-2 px-3.5 py-2 rounded-xl bg-surface-container-highest hover:bg-surface-variant text-on-surface transition-all text-left cursor-pointer"
             >
               <span
@@ -204,7 +248,7 @@ export const AIRecipePage: React.FC = () => {
               >
                 autorenew
               </span>
-              <span className="font-body-sm text-body-sm font-medium">レシピを更新</span>
+              <span className="font-body-sm text-body-sm font-medium">{refreshing ? 'レシピを探しています…' : 'レシピを更新'}</span>
             </button>
           </div>
         </div>
@@ -212,6 +256,11 @@ export const AIRecipePage: React.FC = () => {
 
       {/* 4 Recipe Suggestions Bento Grid */}
       <section className="w-full max-w-7xl mx-auto px-margin-mobile lg:px-margin py-4">
+        {recommendationMessage && (
+          <p role="status" aria-live="polite" className="mb-3 rounded-xl bg-surface-container-low px-4 py-3 font-body-sm text-body-sm text-on-surface-variant">
+            {recommendationMessage}
+          </p>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter">
           {apiError && <p role="alert" className="text-error p-space-md">{apiError}</p>}
           {!visibleRecipes.length && <p role="status" className="p-space-md text-on-surface-variant">{customerLoading ? 'レシピを読み込み中…' : 'この店舗で紹介できるレシピはありません。'}</p>}
