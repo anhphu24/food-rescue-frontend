@@ -80,6 +80,8 @@ export function recipeToDisplay(detail: RecipeDetail, preview?: RecipePreview, s
     };
   });
   return { id: String(detail.id), title: detail.title, subtitle: detail.subtitle || '',
+    source: detail.source, originKind: detail.origin_kind, cuisine: detail.cuisine,
+    referenceTitle: detail.reference_title, referenceUrl: detail.reference_url,
     mainProductId: String(detail.ingredients.find((item) => item.required)?.product_id || ''),
     mainIngredientName: detail.ingredients.find((item) => item.required)?.product_name || '',
     imageUrl: preview?.ingredients.flatMap((item) => item.candidate_lots)[0]

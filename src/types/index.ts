@@ -105,6 +105,11 @@ export interface RecipeStep {
 export interface Recipe {
   id: string;
   title: string;
+  source?: 'ai' | 'editorial';
+  originKind?: 'discovered' | 'adapted' | 'ai_original' | null;
+  cuisine?: string | null;
+  referenceTitle?: string | null;
+  referenceUrl?: string | null;
   subtitle: string;
   mainProductId: string;
   mainIngredientName: string;

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../api/services';
-import type { RecipeRecommendation } from '../../api/types';
+import type { RecipeRecommendation, RecipeReference } from '../../api/types';
 
 const RECIPE_IMAGE = 'https://lh3.googleusercontent.com/aida-public/AB6AXuATsXIwwo-pAMTGHj_Y_GQWW-X0waB60Herzlu6fmJh9Il74DrrOewDQVYVkmCo7skdnsRnZtwn4NAcaa-EQUAmY1Y8T3rwALzH14aEsIcWjCtWcKbKjIdVhBX42UxcQY9SwuvnuFbhWeusKgJ0kj5t5LWrEC8UgHy84RtVnahqDwUWYdKWJvNE7bTSurES4PujTs6A899mUyn-AqPNm4b-BI3JencDn_joiuLhxCo_';
 
@@ -14,6 +14,8 @@ export const AIRecipePage: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [recommendation, setRecommendation] = useState<RecipeRecommendation | null>(null);
   const [recommendationMessage, setRecommendationMessage] = useState<string | null>(null);
+  const [discoveredReferences, setDiscoveredReferences] = useState<RecipeReference[]>([]);
+  const [discoveryMessage, setDiscoveryMessage] = useState<string | null>(null);
   const recommendationRequest = useRef(0);
 
   useEffect(() => {
@@ -21,6 +23,8 @@ export const AIRecipePage: React.FC = () => {
     setRefreshing(false);
     setRecommendation(null);
     setRecommendationMessage(null);
+    setDiscoveredReferences([]);
+    setDiscoveryMessage(null);
     return () => { recommendationRequest.current += 1; };
   }, [selectedStore.id, selectedLot?.id, session?.user.id]);
 
@@ -31,7 +35,11 @@ export const AIRecipePage: React.FC = () => {
     const template = couponTemplates.find((item) => item.recipe_id === Number(recipe.id));
     return ({
     id: recipe.id, title: recipe.title, desc: recipe.subtitle, img: recipe.imageUrl || RECIPE_IMAGE,
-    featured: false, topBadges: [{ icon: 'eco', label: 'レシピ', cls: 'bg-primary text-on-primary' }],
+    featured: false, topBadges: [{ icon: 'eco',
+      label: recipe.originKind === 'discovered' ? '出典確認済み' :
+        recipe.originKind === 'adapted' ? 'AIアレンジ・承認済み' :
+          recipe.source === 'ai' ? 'AI案・承認済み' : '承認済みレシピ',
+      cls: 'bg-primary text-on-primary' }],
     discountLabel: template ? `${template.discount_kind === 'yen' ? '¥' : ''}${template.discount_value}${template.discount_kind === 'percent' ? '%' : '引き'}` : '条件を確認',
     discountCompact: true, discountBoxCls: 'bg-secondary-container text-on-secondary-container',
     time: `${recipe.cookTimeMinutes}分`, timeMinutes: recipe.cookTimeMinutes, stars: '', difficulty: recipe.difficulty,
@@ -51,16 +59,30 @@ export const AIRecipePage: React.FC = () => {
     const requestId = ++recommendationRequest.current;
     setRefreshing(true);
     setRecommendationMessage(null);
+    setDiscoveredReferences([]);
+    setDiscoveryMessage('外部資料を検索中…');
     try {
       if (session?.profile?.role !== 'customer') {
         await refreshCustomerData();
         if (requestId !== recommendationRequest.current) return;
         setRecommendation(null);
+        setDiscoveredReferences([]);
+        setDiscoveryMessage(null);
         setRecommendationMessage('AI提案を利用するにはログインしてください。保存済みレシピを表示しています。');
         return;
       }
-      const result = await api.recipes.recommend(selectedStore.id,
-        selectedLot ? [Number(selectedLot.productId)] : []);
+      const productIds = selectedLot ? [Number(selectedLot.productId)] : [];
+      void api.recipes.discover(selectedStore.id, productIds)
+        .then((discovery) => {
+          if (requestId !== recommendationRequest.current) return;
+          setDiscoveredReferences(discovery.references);
+          setDiscoveryMessage(discovery.message);
+        })
+        .catch(() => {
+          if (requestId !== recommendationRequest.current) return;
+          setDiscoveryMessage('外部資料を取得できません。承認済みレシピをご利用ください。');
+        });
+      const result = await api.recipes.recommend(selectedStore.id, productIds);
       if (requestId !== recommendationRequest.current) return;
       await refreshCustomerData();
       if (requestId !== recommendationRequest.current) return;
@@ -430,6 +452,34 @@ export const AIRecipePage: React.FC = () => {
           })}
         </div>
       </section>
+
+      {(discoveredReferences.length > 0 || discoveryMessage) && (
+        <section className="w-full max-w-7xl mx-auto px-margin-mobile lg:px-margin py-4" aria-label="外部レシピ資料">
+          <div className="rounded-2xl bg-surface-container-low p-4 lg:p-6">
+            <h2 className="font-headline-md text-headline-md text-on-surface">出典を確認できる料理の参考資料</h2>
+            <p className="mt-2 font-body-sm text-body-sm text-on-surface-variant">
+              店舗の食材を手がかりに探した外部資料です。内容と食材の適合は未審査のため、この一覧から食材セットやクーポンを作成できません。
+            </p>
+            {discoveryMessage && <p role="status" className="mt-3 font-body-sm text-body-sm text-on-surface-variant">{discoveryMessage}</p>}
+            {discoveredReferences.length > 0 && (
+              <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-gutter">
+                {discoveredReferences.map((reference) => (
+                  <article key={reference.source_url} className="rounded-xl bg-surface-container-lowest p-4 min-w-0">
+                    <span className="font-label-caption text-label-caption text-primary">外部資料・未審査</span>
+                    <h3 className="mt-1 font-body-md text-body-md font-bold text-on-surface break-words">{reference.original_dish_name}</h3>
+                    {reference.cuisine && <p className="font-body-sm text-body-sm text-on-surface-variant">料理分野：{reference.cuisine}</p>}
+                    <p className="mt-2 font-body-sm text-body-sm text-on-surface-variant break-words">出典：{reference.source_site} / {reference.source_title}</p>
+                    <a href={reference.source_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
+                      className="mt-3 inline-flex items-center gap-1 font-body-sm text-body-sm font-bold text-primary underline">
+                      元の資料を開く <span aria-hidden="true" className="material-symbols-outlined text-[16px]">open_in_new</span>
+                    </a>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* How it Works / In-Store Guide Notice Callout */}
       <section className="w-full max-w-7xl mx-auto px-margin-mobile lg:px-margin pt-4 pb-8">
