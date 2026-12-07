@@ -209,7 +209,7 @@ export const StoreDashboardPage: React.FC = () => {
             <span className="ml-auto max-w-full text-right break-words font-label-badge text-label-badge bg-surface-container text-on-surface-variant px-space-xs py-0.5 rounded">
               推定CO₂削減量 {dashboard
                 ? dashboard.co2_available && dashboard.co2_reduction_kg !== null
-                  ? `${formatKg(dashboard.co2_reduction_kg)} kg-CO₂e`
+                  ? `${formatKg(dashboard.co2_reduction_kg)} kg-CO₂`
                   : '算出不可（係数不明）'
                 : '—'}
             </span>
