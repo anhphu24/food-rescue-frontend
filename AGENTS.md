@@ -1,6 +1,7 @@
 # Food Rescue frontend instructions
 
 - This repository owns only the React/TypeScript/Vite customer and store UI, its tests, visual references and frontend documentation. The independent backend is https://github.com/anhphu24/Graduation-project.
+- Branch policy: `master` is the active development branch and tracks `origin/master`. Commit and push verified development work there. `main` remains the owner-approved default branch; promote `master` to `main` only through a Pull Request approved by the Project Owner. Never push directly to `main`.
 - Read README.md and docs/SCREEN_MAPPING.md before changing routes or page structure. Preserve all 10 customer and 7 store screens, Japanese design, route aliases, lazy loading and selective draft-state reset.
 - Business decisions O-01, O-02 and O-09 are confirmed; other policy details remain deferred in the backend repository's docs/BUSINESS_REQUIREMENTS.md. Do not invent pricing, coupon, inventory or POS rules.
 - Keep real environment files, credentials, generated builds and local dependencies out of Git. The React screens use Django REST API through the same-origin Vite proxy during local development.
