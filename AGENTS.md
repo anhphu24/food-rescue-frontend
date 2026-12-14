@@ -5,7 +5,13 @@
 - Read README.md and docs/SCREEN_MAPPING.md before changing routes or page structure. Preserve all 10 customer and 7 store screens, Japanese design, route aliases, lazy loading and selective draft-state reset.
 - Business decisions O-01, O-02 and O-09 are confirmed; other policy details remain deferred in the backend repository's docs/BUSINESS_REQUIREMENTS.md. Do not invent pricing, coupon, inventory or POS rules.
 - Keep real environment files, credentials, generated builds and local dependencies out of Git. The React screens use Django REST API through the same-origin Vite proxy during local development.
-- Run TypeScript, 9 regression tests and Vite build after relevant changes; use browser checks for UI/navigation changes. Do not commit, push or deploy without explicit authorization.
+- Run TypeScript, the current regression suite and Vite build after relevant changes; use browser checks for UI/navigation changes. Do not commit, push or deploy without explicit authorization.
+
+## Local verification
+
+- In the sibling backend checkout, `python scripts/verify_local.py --mode frontend` runs this repository's npm test, TypeScript check and Vite build and writes ignored JSON/Markdown evidence under backend `artifacts/verification/`. `--mode full` includes isolated backend tests.
+- `npm test` runs all existing `node:test` modules through Vite; `npm test -- --file src/api/acquisition.test.ts` runs one approved focused module. The backend wrapper's `--mode focused --frontend-test-file ...` uses the same script.
+- Browser E2E is `NOT_RUN` until a real automated `test:e2e` script and an isolated Django server bootstrap are verified. Visual and functional browser acceptance still requires independent QA.
 
 ## Codex agent team
 

@@ -8,7 +8,7 @@
     "build": "vite build --configLoader runner",
     "lint": "tsc --noEmit",
     "preview": "vite preview --configLoader runner --port=3000 --host=0.0.0.0",
-    "test": "node --input-type=module -e \"import { createServer } from 'vite'; const server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: [] }, server: { middlewareMode: true } }); try { await server.ssrLoadModule('/src/utils/demoRules.test.ts'); await server.ssrLoadModule('/src/utils/foodRescueLogic.test.ts'); await server.ssrLoadModule('/src/api/acquisition.test.ts'); } finally { await server.close(); }\""
+    "test": "node scripts/run_tests.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",
