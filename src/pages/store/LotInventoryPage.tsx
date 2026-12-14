@@ -6,8 +6,9 @@ import { calculateLotDiscountedPrice } from '../../utils/foodRescueLogic';
 import { api, type StaffLot, type StaffProduct } from '../../api/services';
 import { ApiError } from '../../api/client';
 import { useStoreAccess } from '../../layouts/StoreLayout';
+import { classifyExpiry, japanToday } from '../../utils/japanDate';
 
-type LotFilter = 'all' | 'today' | 'tomorrow' | 'discounted' | 'low_stock';
+type LotFilter = 'all' | 'expired' | 'today' | 'tomorrow' | 'discounted' | 'low_stock';
 
 export const LotInventoryPage: React.FC = () => {
   const { selectedStore } = useApp();
@@ -19,7 +20,7 @@ export const LotInventoryPage: React.FC = () => {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [dateKind, setDateKind] = useState<'use_by' | 'best_before'>('use_by');
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+  const today = japanToday();
   const productMasters = useMemo<ProductMaster[]>(() => rawProducts.map((item) => ({
     id: String(item.id), janCode: item.jan || '', name: item.name, spec: item.spec || '', origin: item.origin || '',
     category: item.category as ProductMaster['category'], categoryCode: 'processed',
@@ -35,7 +36,7 @@ export const LotInventoryPage: React.FC = () => {
       imageUrl: '', shelfLocation: item.shelf_location || '', shelfShort: item.shelf_location || '—',
       registeredAt: '—', expiryDate: item.expiry_date, expiryTime: item.expiry_time?.slice(0, 5) || '',
       expiryLabel: `${item.expiry_date} ${item.expiry_time?.slice(0, 5) || ''}`, remainingTimeLabel: '—',
-      isUrgentToday: item.expiry_date === today, originalPrice: base, discountPercent: base > 0 ? Math.round((1 - sale / base) * 100) : 0,
+      isUrgentToday: classifyExpiry(item.expiry_date, item.expiry_time) === 'today', originalPrice: base, discountPercent: base > 0 ? Math.round((1 - sale / base) * 100) : 0,
       discountedPrice: sale, stockQty: item.quantity, stockUnit: item.product.stock_unit || '個',
       stockBadge: item.quantity <= 3 ? '品薄' : '在庫あり', campaignTag: '', aiRecipeTag: item.recommendation_enabled ? 'レシピ表示: 有効' : 'レシピ表示: OFF',
       aiEnabled: item.recommendation_enabled, status: item.active ? 'active' : item.quantity === 0 ? 'sold_out' : 'paused', co2ReductionKg: 0,
@@ -105,9 +106,11 @@ export const LotInventoryPage: React.FC = () => {
   const filteredLots = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return activeStoreLots.filter((lot) => {
-      if (filter === 'today' && !lot.isUrgentToday) return false;
-      if (filter === 'tomorrow' && lot.isUrgentToday) return false;
-      if (filter === 'discounted' && lot.discountPercent <= 0) return false;
+      const expiry = classifyExpiry(lot.expiryDate, lot.expiryTime || null);
+      if (filter === 'expired' && expiry !== 'expired') return false;
+      if (filter === 'today' && expiry !== 'today') return false;
+      if (filter === 'tomorrow' && expiry !== 'future') return false;
+      if (filter === 'discounted' && (lot.discountPercent <= 0 || expiry === 'expired')) return false;
       if (filter === 'low_stock' && lot.stockQty > 3) return false;
       if (zoneFilter !== '売り場: 全ゾーン' && !lot.shelfLocation.includes(zoneFilter.slice(3, 5))) {
         return false;
@@ -222,21 +225,22 @@ export const LotInventoryPage: React.FC = () => {
             {(
               [
                 { key: 'all', label: 'すべて表示', count: activeStoreLots.length },
+                { key: 'expired', label: '期限切れ', count: activeStoreLots.filter((l) => classifyExpiry(l.expiryDate, l.expiryTime || null) === 'expired').length },
                 {
                   key: 'today',
                   label: '本日中消費期限',
-                  count: activeStoreLots.filter((l) => l.isUrgentToday).length,
+                  count: activeStoreLots.filter((l) => classifyExpiry(l.expiryDate, l.expiryTime || null) === 'today').length,
                   dot: 'bg-secondary',
                 },
                 {
                   key: 'tomorrow',
                   label: '明日以降',
-                  count: activeStoreLots.filter((l) => !l.isUrgentToday).length,
+                  count: activeStoreLots.filter((l) => classifyExpiry(l.expiryDate, l.expiryTime || null) === 'future').length,
                 },
                 {
                   key: 'discounted',
                   label: '見切り割引中',
-                  count: activeStoreLots.filter((l) => l.discountPercent > 0).length,
+                  count: activeStoreLots.filter((l) => l.discountPercent > 0 && classifyExpiry(l.expiryDate, l.expiryTime || null) !== 'expired').length,
                 },
                 {
                   key: 'low_stock',
@@ -316,7 +320,7 @@ export const LotInventoryPage: React.FC = () => {
                     消費期限の近いロット
                   </span>
                   <span className="bg-secondary text-on-secondary font-label-badge px-2 py-0.5 rounded-full">
-                    本日 {activeStoreLots.filter((lot) => lot.isUrgentToday).length}品
+                    本日 {activeStoreLots.filter((lot) => classifyExpiry(lot.expiryDate, lot.expiryTime || null) === 'today').length}品
                   </span>
                 </div>
                 <p className="font-body-sm text-on-surface-variant mt-0.5">
@@ -353,7 +357,8 @@ export const LotInventoryPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <p className="md:hidden px-space-md py-2 text-on-surface-variant font-label-caption">表を左右にスクロールすると価格・期限・操作を確認できます。</p>
+            <div className="overflow-x-auto" role="region" aria-label="ロット一覧（左右にスクロールできます）" tabIndex={0}>
               <table className="w-full min-w-[1100px] lg:min-w-0 text-left font-body-sm whitespace-nowrap">
                 <thead>
                   <tr className="bg-surface-container text-on-surface-variant font-label-badge uppercase tracking-wider">
@@ -418,15 +423,15 @@ export const LotInventoryPage: React.FC = () => {
                         <div className="flex flex-col gap-1">
                           <span
                             className={`px-2 py-0.5 rounded-full font-label-badge font-bold inline-flex items-center gap-0.5 w-fit ${
-                              lot.isUrgentToday
-                                ? 'bg-secondary text-on-secondary'
-                                : 'bg-surface-container-high text-on-surface'
+                              classifyExpiry(lot.expiryDate, lot.expiryTime || null) === 'expired'
+                                ? 'bg-error-container text-on-error-container'
+                                : lot.isUrgentToday ? 'bg-secondary text-on-secondary' : 'bg-surface-container-high text-on-surface'
                             }`}
                           >
                             <span className="material-symbols-outlined text-[13px]">
                               {lot.isUrgentToday ? 'alarm' : 'calendar_today'}
                             </span>
-                            {lot.expiryLabel}
+                            {lot.expiryLabel}{classifyExpiry(lot.expiryDate, lot.expiryTime || null) === 'expired' && '（期限切れ）'}
                           </span>
                           <span
                             className={`text-[11px] ${

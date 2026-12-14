@@ -31,7 +31,7 @@ export const ProductRegistrationPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const [inputMode, setInputMode] = useState<'scan' | 'manual'>('scan');
+  const [inputMode, setInputMode] = useState<'scan' | 'manual'>('manual');
   const [torchActive, setTorchActive] = useState(false);
   const [scannerPaused, setScannerPaused] = useState(false);
   const [scanState, setScanState] = useState<ScanState>('waiting');
@@ -94,28 +94,25 @@ export const ProductRegistrationPage: React.FC = () => {
               S02 商品マスター一覧
             </Link>
             <span>/</span>
-            <span className="text-primary font-bold">S02-B JANスキャン・新規登録</span>
+            <span className="text-primary font-bold">S02-B JAN手入力・新規登録</span>
           </div>
           <h1 className="font-headline-lg text-headline-lg text-on-surface">
-            商品新規登録（JANスキャン / 手入力）
+            商品新規登録（JAN手入力）
           </h1>
           <p className="font-body-sm text-on-surface-variant mt-0.5">
-            バーコードをスキャンしてチェーン共通マスターを即時照合。未登録商品のみ新規作成し、そのまま S03 ロット設定へ進みます。
+            JANコードを手入力してチェーン共通マスターを照合します。未登録商品のみ新規作成し、そのまま S03 ロット設定へ進みます。
           </p>
         </div>
 
         <div className="inline-flex bg-surface-container-low p-1 rounded-xl self-start lg:self-auto">
           <button
             type="button"
-            onClick={() => setInputMode('scan')}
-            className={`flex items-center gap-space-xs px-space-md py-space-xs rounded-lg font-body-sm font-bold transition-all cursor-pointer ${
-              inputMode === 'scan'
-                ? 'bg-surface-container-lowest text-primary shadow-sm'
-                : 'text-on-surface-variant hover:text-on-surface'
-            }`}
+            disabled
+            title="カメラスキャンは利用できません。JANコードを手入力してください。"
+            className="flex items-center gap-space-xs px-space-md py-space-xs rounded-lg font-body-sm font-bold text-on-surface-variant opacity-50 cursor-not-allowed"
           >
             <span className="material-symbols-outlined text-[18px]">barcode_scanner</span>
-            <span>JANスキャン優先</span>
+            <span>カメラスキャン（利用不可）</span>
           </button>
           <button
             type="button"
@@ -147,7 +144,7 @@ export const ProductRegistrationPage: React.FC = () => {
               <span className="material-symbols-outlined text-primary text-[22px]">
                 photo_camera
               </span>
-              <h2 className="font-headline-md text-on-surface">JAN / EAN バーコード読取</h2>
+              <h2 className="font-headline-md text-on-surface">JAN / EAN コード入力案内</h2>
             </div>
             <span className="font-label-badge bg-primary/10 text-primary px-2 py-0.5 rounded-full">
               GS1準拠

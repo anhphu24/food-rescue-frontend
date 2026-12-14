@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useLocation } from 'react-router-dom';
 import { api } from '../api/services';
 import { ApiError } from '../api/client';
+import { collectPages, mapInBatches } from '../api/pagination';
+import { selectUnissuedTemplate } from '../utils/couponOwnership';
 import type { CouponTemplate, Session } from '../api/types';
 import { branchToStore, couponToDisplay, lotToDisplay, productToMaster, profileToDisplay, recipeToDisplay } from '../api/adapters';
 import type {
@@ -249,9 +251,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     let live = true;
-    api.branches.list({ page_size: 100 }).then((page) => {
+    collectPages((page) => api.branches.list({ page, page_size: 100 })).then((branches) => {
       if (!live) return;
-      const items = page.results.map(branchToStore);
+      const items = branches.map(branchToStore);
       setStores(items);
       setCustomerStoreId((previous) => items.some((item) => item.id === previous) ? previous : (items[0]?.id || ''));
       setStaffStoreId((previous) => items.some((item) => item.id === previous) ? previous : (items[0]?.id || ''));
@@ -264,35 +266,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const requestId = ++customerRequest.current;
     setCustomerLoading(true);
     try {
-      const [lotsPage, recipesPage, templatesPage] = await Promise.all([
-        api.lots.publicList(selectedStoreId, { page_size: 100 }),
-        api.recipes.list(selectedStoreId, { page_size: 100 }),
-        api.coupons.templates(selectedStoreId),
+      const [lots, summaries, templates] = await Promise.all([
+        collectPages((page) => api.lots.publicList(selectedStoreId, { page, page_size: 100 })),
+        collectPages((page) => api.recipes.list(selectedStoreId, { page, page_size: 100 })),
+        collectPages((page) => api.coupons.templates(selectedStoreId, page)),
       ]);
       if (requestId !== customerRequest.current) return;
-      setCouponTemplates(templatesPage.results);
-      setStoreLots(lotsPage.results.map(lotToDisplay));
-      setProductMasters(lotsPage.results.map((lot) => productToMaster(lot.product)));
+      setCouponTemplates(templates);
+      setStoreLots(lots.map(lotToDisplay));
+      setProductMasters(lots.map((lot) => productToMaster(lot.product)));
       const savedIds = session?.profile?.role === 'customer'
-        ? new Set((await api.recipes.saved(1)).results.map((item) => item.recipe.id)) : new Set<number>();
-      const details = await Promise.all(recipesPage.results.map(async (summary) => {
+        ? new Set((await collectPages((page) => api.recipes.saved(page))).map((item) => item.recipe.id)) : new Set<number>();
+      const details = await mapInBatches(summaries, async (summary) => {
         const [detail, preview] = await Promise.all([api.recipes.detail(summary.id),
           api.recipes.preview(selectedStoreId, summary.id).catch(() => undefined)]);
         const displayed = recipeToDisplay(detail, preview, savedIds.has(summary.id));
-        const template = templatesPage.results.find((item) => item.recipe_id === detail.id && item.discount_kind === 'yen');
+        const template = templates.find((item) => item.recipe_id === detail.id && item.discount_kind === 'yen');
         displayed.setDiscountYen = template ? Number(template.discount_value) : 0;
         return displayed;
-      }));
+      });
       if (requestId !== customerRequest.current) return;
       setRecipes(details);
       if (session?.profile?.role === 'customer') {
-        const [couponPage, profile] = await Promise.all([api.coupons.mine({ page_size: 100 }), api.auth.profile()]);
+        const [ownedCoupons, profile] = await Promise.all([
+          collectPages((page) => api.coupons.mine({ page, page_size: 100 })), api.auth.profile(),
+        ]);
         if (requestId !== customerRequest.current) return;
-        const shown = await Promise.all(couponPage.results.map(async (coupon) => {
+        const shown = await mapInBatches(ownedCoupons, async (coupon) => {
           const recipeSet = coupon.recipe_set_id
             ? await api.recipes.set(coupon.recipe_set_id).catch(() => undefined) : undefined;
           return couponToDisplay(coupon, recipeSet);
-        }));
+        });
         if (requestId !== customerRequest.current) return;
         setCoupons(shown);
         setUser(profileToDisplay(profile));
@@ -353,20 +357,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const issueRecipeCoupon = async (recipeId: string, selectedProductIds: string[]): Promise<CustomerCoupon> => {
     if (!session || session.profile?.role !== 'customer') throw new Error('クーポンを取得するにはログインしてください。');
     if (!selectedStoreId) throw new Error('店舗を選択してください。');
-    const [preview, templates] = await Promise.all([
-      api.recipes.preview(selectedStoreId, recipeId), api.coupons.templates(selectedStoreId),
+    const [preview, templates, ownedCoupons] = await Promise.all([
+      api.recipes.preview(selectedStoreId, recipeId),
+      collectPages((page) => api.coupons.templates(selectedStoreId, page)),
+      collectPages((page) => api.coupons.mine({ page, page_size: 100 })),
     ]);
     const selected = new Set([...selectedProductIds.map(Number),
       ...preview.ingredients.filter((ingredient) => ingredient.required).map((ingredient) => ingredient.product_id)]);
     for (const ingredient of preview.ingredients) {
       if (ingredient.required && !selected.has(ingredient.product_id)) throw new Error('必須食材を選択してください。');
     }
-    const template = templates.results.find((item) => item.recipe_id === Number(recipeId)
+    const { template, existingCoupon } = selectUnissuedTemplate(templates, (item) => item.recipe_id === Number(recipeId)
       && item.target_products.every((target) => !target.required || selected.has(target.product_id))
       && preview.ingredients.filter((ingredient) => selected.has(ingredient.product_id))
         .reduce((total, ingredient) => total + (item.target_products.find((target) => target.product_id === ingredient.product_id)?.required_quantity || 1), 0)
-        >= (item.min_required_items ?? 0));
+        >= (item.min_required_items ?? 0), ownedCoupons.map((coupon) => couponToDisplay(coupon)));
     if (!template) throw new Error('選択した食材に適用できるクーポンはありません。');
+    if (existingCoupon) {
+      setCoupons((previous) => previous.some((coupon) => coupon.id === existingCoupon.id) ? previous : [existingCoupon, ...previous]);
+      throw new Error('このクーポンは取得済みです。マイクーポンで状態を確認してください。');
+    }
     const targets = preview.ingredients.filter((ingredient) => selected.has(ingredient.product_id));
     const items = targets.map((ingredient) => {
       const lot = ingredient.candidate_lots[0];

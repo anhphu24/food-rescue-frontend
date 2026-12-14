@@ -20,16 +20,17 @@ export const HomePage: React.FC = () => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [areaQuery, setAreaQuery] = useState('');
+  const [appliedAreaQuery, setAppliedAreaQuery] = useState('');
   const [mapView, setMapView] = useState<'map' | 'list'>('map');
   const featuredLots = storeLots.filter((lot) => lot.storeId === selectedStore.id && lot.status === 'active');
   const quickTags = [...new Set(featuredLots.map((lot) => lot.productName))].slice(0, 4);
 
   const orderedStores = prioritizeStoresByAddress(stores, user.prioritizeNearbyByAddress);
-  const filteredStores = areaQuery.trim()
+  const filteredStores = appliedAreaQuery
     ? orderedStores.filter(
         (s) =>
-          s.name.includes(areaQuery.trim()) ||
-          s.address.includes(areaQuery.trim())
+          s.name.includes(appliedAreaQuery) ||
+          s.address.includes(appliedAreaQuery)
       )
     : orderedStores;
 
@@ -216,7 +217,7 @@ export const HomePage: React.FC = () => {
                   }`}
                 >
                   <span className="material-symbols-outlined text-[18px]">map</span>
-                  <span>地図表示</span>
+                  <span>所在地表示</span>
                 </button>
                 <button
                   type="button"
@@ -261,12 +262,12 @@ export const HomePage: React.FC = () => {
                 </span>
               </div>
               <span className="text-label-caption text-on-surface-variant">
-                ※未登録の場合は郵便番号・エリア名から検索、または住所を登録すると優先表示されます
+                店舗名・住所から検索できます。住所登録時の近隣優先は店舗一覧に反映されます。
               </span>
             </div>
             <form
               className="flex items-center gap-space-xs w-full lg:w-auto"
-              onSubmit={(e) => e.preventDefault()}
+              onSubmit={(e) => { e.preventDefault(); setAppliedAreaQuery(areaQuery.trim()); }}
             >
               <div className="relative flex-1 sm:w-72">
                 <span className="material-symbols-outlined absolute left-3 top-2.5 text-outline text-[18px]">
@@ -276,7 +277,7 @@ export const HomePage: React.FC = () => {
                   type="text"
                   value={areaQuery}
                   onChange={(e) => setAreaQuery(e.target.value)}
-                  placeholder="郵便番号(例: 150-0031)・市区町村"
+                  placeholder="店舗名・市区町村"
                   className="w-full pl-9 pr-3 py-2 bg-surface-container-lowest text-on-surface placeholder:text-outline rounded-lg font-body-sm text-body-sm border border-outline-variant/30 focus:outline-none focus:ring-1 focus:ring-primary"
                 />
               </div>
@@ -287,6 +288,7 @@ export const HomePage: React.FC = () => {
                 検索
               </button>
             </form>
+            {appliedAreaQuery && <span role="status" className="font-label-caption text-on-surface-variant">検索結果: {filteredStores.length}店舗</span>}
           </div>
 
           {/* Store Map & Cards Grid (2 Column) */}

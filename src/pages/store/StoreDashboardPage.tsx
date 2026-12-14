@@ -5,6 +5,7 @@ import { api, type Dashboard, type StaffLot } from '../../api/services';
 import { ApiError } from '../../api/client';
 import { useStoreAccess } from '../../layouts/StoreLayout';
 import { formatKg, formatYen } from '../../utils/formatDisplay';
+import { classifyExpiry } from '../../utils/japanDate';
 
 export const StoreDashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -36,7 +37,9 @@ export const StoreDashboardPage: React.FC = () => {
     return () => { live = false; };
   }, [selectedStore.id]);
 
-  const urgentLots = useMemo(() => lots.filter((lot) => lot.quantity > 0 && lot.expiry_date <= new Date().toISOString().slice(0, 10)), [lots]);
+  const currentLots = useMemo(() => lots.filter((lot) => lot.quantity > 0 && classifyExpiry(lot.expiry_date, lot.expiry_time) !== 'expired'), [lots]);
+  const urgentLots = useMemo(() => currentLots.filter((lot) => classifyExpiry(lot.expiry_date, lot.expiry_time) === 'today'), [currentLots]);
+  const expiredLots = useMemo(() => lots.filter((lot) => lot.quantity > 0 && classifyExpiry(lot.expiry_date, lot.expiry_time) === 'expired'), [lots]);
   const urgentRows = urgentLots.slice(0, 5).map((lot) => ({
     id: String(lot.id), badge: lot.sale_price === lot.regular_price ? '通常価格' : '見切り品',
     badgeClass: 'bg-secondary text-on-secondary', name: lot.product.name,
@@ -132,7 +135,7 @@ export const StoreDashboardPage: React.FC = () => {
             </div>
           </div>
           <div className="my-space-sm flex items-baseline gap-space-xs">
-            <span className="font-headline-xl text-headline-xl text-on-surface font-bold">{loading ? '—' : lots.filter((lot) => lot.quantity > 0).length}</span>
+            <span className="font-headline-xl text-headline-xl text-on-surface font-bold">{loading || error ? '—' : currentLots.length}</span>
             <span className="font-body-md text-body-md text-on-surface-variant">品</span>
             <span className="ml-auto font-label-badge text-label-badge bg-primary-fixed text-on-primary-fixed px-space-xs py-0.5 rounded flex items-center">
               対象ロット
@@ -140,7 +143,7 @@ export const StoreDashboardPage: React.FC = () => {
           </div>
           <div className="flex items-center justify-between text-on-surface-variant font-label-caption text-label-caption pt-space-xs">
             <span>現在の店舗在庫</span>
-            <span className="text-primary font-bold">数量があるロット</span>
+            <span className="text-primary font-bold">期限内・在庫あり</span>
           </div>
         </div>
 
@@ -158,14 +161,14 @@ export const StoreDashboardPage: React.FC = () => {
             </div>
           </div>
           <div className="my-space-sm flex items-baseline gap-space-xs">
-            <span className="font-headline-xl text-headline-xl text-error font-bold">{loading ? '—' : urgentLots.length}</span>
+            <span className="font-headline-xl text-headline-xl text-error font-bold">{loading || error ? '—' : urgentLots.length}</span>
             <span className="font-body-md text-body-md text-error">品</span>
             <span className="ml-auto font-label-badge text-label-badge bg-error-container text-on-error-container px-space-xs py-0.5 rounded">
               期限を確認
             </span>
           </div>
           <div className="flex items-center gap-space-xs text-on-surface-variant font-label-caption text-label-caption pt-space-xs">
-            <span className="bg-surface-container px-1.5 py-0.5 rounded">本日までのロット</span>
+            <span className="bg-surface-container px-1.5 py-0.5 rounded">本日期限のロット</span>
           </div>
         </div>
 
@@ -181,7 +184,7 @@ export const StoreDashboardPage: React.FC = () => {
           </div>
           <div className="my-space-sm flex items-baseline gap-space-xs">
             <span className="font-headline-xl text-headline-xl text-on-surface font-bold">
-              {loading ? '—' : redeemedTodayCount}
+              {loading || error ? '—' : redeemedTodayCount}
             </span>
             <span className="font-body-md text-body-md text-on-surface-variant">件</span>
             <span className="ml-auto text-on-surface-variant font-body-sm text-body-sm">
@@ -243,7 +246,7 @@ export const StoreDashboardPage: React.FC = () => {
               </Link>
             </div>
             <div className="text-on-surface-variant font-body-sm text-body-sm">
-              消費期限が本日までの在庫ロットです。価格と売場を確認してください。
+              本日期限の在庫ロットです。価格と売場を確認してください。{!loading && !error && `期限切れは ${expiredLots.length} 件あり、販売対象に含みません。`}
             </div>
 
             <div className="flex flex-col gap-space-sm">

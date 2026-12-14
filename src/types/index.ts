@@ -130,6 +130,7 @@ export interface Recipe {
 export type CouponStatus = 'ACQUIRED' | 'USED' | 'EXPIRED';
 
 export interface CustomerCoupon {
+  templateId?: number;
   discountKind?: 'yen' | 'percent';
   discountValue?: number;
   id: string;

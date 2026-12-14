@@ -10,6 +10,8 @@ export const CustomerProfilePage: React.FC = () => {
     logout,
     session,
     authReady,
+    customerLoading,
+    apiError,
     selectedStore,
     coupons,
     recipes,
@@ -40,6 +42,7 @@ export const CustomerProfilePage: React.FC = () => {
 
   if (!authReady) return <div role="status" className="p-space-lg">アカウントを確認中…</div>;
   if (!session || session.profile?.role !== 'customer') return <div className="p-space-lg" role="status">マイページを見るには<Link className="text-primary underline" to="/auth">ログイン</Link>してください。</div>;
+  if (!user.name || !user.memberId) return <div role={apiError && !customerLoading ? 'alert' : 'status'} className="p-space-lg">{apiError && !customerLoading ? apiError : 'プロフィールを読み込み中…'}</div>;
   return (
     <div className="w-full max-w-7xl mx-auto px-margin-mobile lg:px-margin py-space-lg flex flex-col gap-space-lg">
       {/* Profile Hero Card */}
@@ -125,7 +128,7 @@ export const CustomerProfilePage: React.FC = () => {
                 <div>
                   <span className="font-body-sm font-bold text-on-surface block">レスキュー数</span>
                   <span className="font-label-caption text-on-surface-variant">
-                    購入確認後の集計を準備中
+                    購入件数の集計データは現在利用できません
                   </span>
                 </div>
               </div>
@@ -344,7 +347,7 @@ export const CustomerProfilePage: React.FC = () => {
                       {cp.title}
                     </div>
                     <div className="font-label-caption text-on-surface-variant">
-                      {cp.storeName} ・ {cp.usedAt || '利用済'} ・ 伝票 {cp.txNumber || 'TX-98412'}
+                      {cp.storeName} ・ {cp.usedAt || '利用済'}{cp.txNumber ? ` ・ 伝票 ${cp.txNumber}` : ''}
                     </div>
                   </div>
                   <span className="font-label-numeric-md text-primary font-bold shrink-0">

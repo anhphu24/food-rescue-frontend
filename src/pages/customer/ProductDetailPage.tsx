@@ -290,7 +290,9 @@ export const ProductDetailPage: React.FC = () => {
           ))}
         </div>
         {relatedRecipes.length === 0 && (
-          <p className="font-body-sm text-body-sm text-on-surface-variant">この商品に対応するレシピは現在ありません。</p>
+          <p role={customerLoading ? 'status' : apiError ? 'alert' : undefined} className="font-body-sm text-body-sm text-on-surface-variant">
+            {customerLoading ? 'この商品に対応するレシピを読み込み中…' : apiError || 'この商品に対応するレシピは現在ありません。'}
+          </p>
         )}
       </section>
 

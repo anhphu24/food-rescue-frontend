@@ -3,12 +3,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { calculateRecipeSetPricing } from '../../utils/foodRescueLogic';
 import { productImageFallback } from '../../api/adapters';
+import { selectUnissuedTemplate } from '../../utils/couponOwnership';
 
 
 export const RecipeSetDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { recipes, couponTemplates, selectedStore, setPendingCouponSelection, recipeIngredientSelections, setRecipeIngredientSelection, apiError, customerLoading } = useApp();
+  const { recipes, couponTemplates, coupons, selectedStore, setPendingCouponSelection, recipeIngredientSelections, setRecipeIngredientSelection, apiError, customerLoading } = useApp();
 
   const recipe = recipes.find((r) => r.id === id);
   const [barcodeModalOpen, setBarcodeModalOpen] = useState(false);
@@ -22,11 +23,11 @@ export const RecipeSetDetailPage: React.FC = () => {
   const selectedIds = recipeIngredientSelections[recipe.id] ?? recommended.filter((ingredient) => ingredient.stockStatus === '掲載あり').map((ingredient) => ingredient.id);
   const selectedForGuide = recipe.ingredients.filter((ingredient) => ingredient.group === 'main' || selectedIds.includes(ingredient.id));
   const selectedProducts = new Set([...selectedIds, ...recipe.ingredients.filter((ingredient) => ingredient.group === 'main').map((ingredient) => ingredient.id)].map(Number));
-  const template = couponTemplates.find((item) => item.recipe_id === Number(recipe.id)
+  const { template, existingCoupon } = selectUnissuedTemplate(couponTemplates, (item) => item.recipe_id === Number(recipe.id)
     && item.target_products.every((target) => !target.required || selectedProducts.has(target.product_id))
     && recipe.ingredients.filter((ingredient) => selectedProducts.has(Number(ingredient.id)))
       .reduce((total, ingredient) => total + (item.target_products.find((target) => target.product_id === Number(ingredient.id))?.required_quantity || 1), 0)
-      >= (item.min_required_items ?? 0));
+      >= (item.min_required_items ?? 0), coupons);
   const discountLabel = template ? `${template.discount_kind === 'yen' ? '¥' : ''}${Number(template.discount_value).toLocaleString('ja-JP')}${template.discount_kind === 'percent' ? '%' : '引き'}` : '店舗の条件をご確認ください';
   const updateRecommendedSelection = (ingredientId: string, checked: boolean) => {
     setRecipeIngredientSelection(
@@ -47,7 +48,7 @@ export const RecipeSetDetailPage: React.FC = () => {
   };
 
   const handleProceedToCouponConfirm = () => {
-    if (!pricing.isSetComplete) return;
+    if (!pricing.isSetComplete || existingCoupon || customerLoading) return;
     setPendingCouponSelection({ recipeId: recipe.id, selectedIngredientIds: selectedIds });
     navigate('/coupon-confirm');
   };
@@ -451,16 +452,16 @@ export const RecipeSetDetailPage: React.FC = () => {
               {/* Coupon Eligibility Criteria Status Box */}
               <div
                 className={`p-space-sm rounded-lg font-body-sm text-body-sm flex items-start gap-2 transition-colors ${
-                  pricing.isSetComplete
+                  pricing.isSetComplete && !existingCoupon && !customerLoading
                     ? 'bg-surface-container-low text-primary'
                     : 'bg-surface-container-high text-on-surface-variant'
                 }`}
               >
                 <span className="material-symbols-outlined text-[18px] flex-shrink-0">
-                  {pricing.isSetComplete ? 'check_circle' : 'warning'}
+                  {pricing.isSetComplete && !existingCoupon ? 'check_circle' : 'warning'}
                 </span>
                 <span>
-                  {pricing.isSetComplete
+                  {existingCoupon ? 'このクーポンは取得済みです。マイクーポンから状態を確認してください。' : pricing.isSetComplete
                     ? '対象食材と数量をレジで店舗スタッフが確認します。'
                     : 'クーポン対象となる食材を選択してください。'}
                 </span>
@@ -481,20 +482,21 @@ export const RecipeSetDetailPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleProceedToCouponConfirm}
-                disabled={!pricing.isSetComplete}
+                disabled={!pricing.isSetComplete || Boolean(existingCoupon) || customerLoading}
                 className={`w-full py-3.5 px-space-md rounded-xl font-headline-md text-body-lg font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] ${
-                  pricing.isSetComplete
+                  pricing.isSetComplete && !existingCoupon && !customerLoading
                     ? 'bg-secondary-container hover:bg-secondary text-on-secondary-container hover:text-on-secondary'
                     : 'opacity-75 bg-outline-variant text-on-surface cursor-not-allowed'
                 }`}
               >
                 <span className="material-symbols-outlined text-[22px]">qr_code_2</span>
                 <span>
-                  {pricing.isSetComplete
+                  {existingCoupon ? 'このクーポンは取得済みです' : pricing.isSetComplete
                     ? `このセットのクーポンを確認する (${discountLabel})`
                     : '通常価格で確認中（クーポン条件未達成）'}
                 </span>
               </button>
+              {existingCoupon && <Link to={`/my-coupons/${existingCoupon.id}`} className="block text-center text-primary font-bold underline">取得済みクーポンの状態を確認する</Link>}
 
               {/* Crucial Store Notice */}
               <div className="bg-surface-container p-space-sm rounded-lg text-label-caption text-on-surface-variant leading-relaxed">
@@ -611,7 +613,10 @@ export const RecipeSetDetailPage: React.FC = () => {
               >
                 閉じる
               </button>
-              <button
+              {existingCoupon ? <Link
+                to={`/my-coupons/${existingCoupon.id}`}
+                className="flex-1 bg-primary text-on-primary font-body-md text-body-md font-bold py-3 rounded-xl text-center shadow-sm hover:bg-primary-container transition-colors flex items-center justify-center gap-1"
+              >取得済みクーポンを見る</Link> : <button
                 type="button"
                 onClick={() => {
                   setBarcodeModalOpen(false);
@@ -621,7 +626,7 @@ export const RecipeSetDetailPage: React.FC = () => {
               >
                 <span className="material-symbols-outlined text-[18px]">bookmark</span>
                 <span>クーポン取得画面へ</span>
-              </button>
+              </button>}
             </div>
           </div>
         </>

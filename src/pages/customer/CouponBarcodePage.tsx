@@ -1,17 +1,41 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { api } from '../../api/services';
+import { couponToDisplay } from '../../api/adapters';
+import type { CustomerCoupon } from '../../types';
 
 const ITEM_ICONS = ['set_meal', 'nutrition', 'ramen_dining', 'local_dining'];
 
 export const CouponBarcodePage: React.FC = () => {
   const { id } = useParams();
-  const { coupons, apiError, customerLoading } = useApp();
+  const { authReady, session } = useApp();
+  const [detail, setDetail] = useState<{ token: string; coupon: CustomerCoupon } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<{ token: string; message: string } | null>(null);
   const [isHighlit, setIsHighlit] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const coupon = coupons.find((c) => c.id === id);
-  if (!coupon) return <div className="max-w-6xl mx-auto p-space-lg" role="status">{customerLoading ? 'クーポンを読み込み中…' : apiError || 'クーポンが見つかりません。'} <Link to="/my-coupons">マイクーポンへ</Link></div>;
+  useEffect(() => {
+    if (!authReady || !id || session?.profile?.role !== 'customer') return;
+    let live = true;
+    setLoading(true); setError(null); setDetail(null);
+    api.coupons.detail(id).then(async (record) => {
+      const recipeSet = record.recipe_set_id
+        ? await api.recipes.set(record.recipe_set_id).catch(() => undefined) : undefined;
+      if (live) setDetail({ token: id, coupon: couponToDisplay(record, recipeSet) });
+    }).catch((cause) => { if (live) setError({ token: id, message: cause instanceof Error ? cause.message : 'クーポンを取得できません。' }); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [authReady, id, session?.user.id, session?.profile?.role]);
+
+  const coupon = detail && detail.token === id ? detail.coupon : null;
+  const currentError = error && error.token === id ? error.message : '';
+  if (!authReady || (session?.profile?.role === 'customer' && (loading || (!coupon && !currentError)))) {
+    return <div className="max-w-6xl mx-auto p-space-lg" role="status">クーポンを読み込み中…</div>;
+  }
+  if (session?.profile?.role !== 'customer') return <div className="max-w-6xl mx-auto p-space-lg">クーポンを見るには<Link to="/auth" className="text-primary underline">ログイン</Link>してください。</div>;
+  if (currentError || !coupon) return <div className="max-w-6xl mx-auto p-space-lg" role="alert">{currentError || 'クーポンが見つかりません。'} <Link to="/my-coupons">マイクーポンへ</Link></div>;
   const isUsed = coupon.status === 'USED';
   const isAvailable = coupon.status === 'ACQUIRED';
 

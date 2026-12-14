@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { calculateRecipeSetPricing } from '../../utils/foodRescueLogic';
 import { productImageFallback } from '../../api/adapters';
+import { selectUnissuedTemplate } from '../../utils/couponOwnership';
 
 
 export const CouponConfirmationPage: React.FC = () => {
@@ -18,11 +19,11 @@ export const CouponConfirmationPage: React.FC = () => {
   const claimedCoupon = coupons.find((coupon) => coupon.id === claimedCouponId);
   const selectedProducts = new Set([...(pendingCouponSelection?.selectedIngredientIds || []),
     ...recipe.ingredients.filter((ingredient) => ingredient.group === 'main').map((ingredient) => ingredient.id)].map(Number));
-  const template = couponTemplates.find((item) => item.recipe_id === Number(recipe.id)
+  const { template, existingCoupon } = selectUnissuedTemplate(couponTemplates, (item) => item.recipe_id === Number(recipe.id)
     && item.target_products.every((target) => !target.required || selectedProducts.has(target.product_id))
     && recipe.ingredients.filter((ingredient) => selectedProducts.has(Number(ingredient.id)))
       .reduce((total, ingredient) => total + (item.target_products.find((target) => target.product_id === Number(ingredient.id))?.required_quantity || 1), 0)
-      >= (item.min_required_items ?? 0));
+      >= (item.min_required_items ?? 0), coupons);
   const discountLabel = template ? `${template.discount_kind === 'yen' ? '¥' : ''}${Number(template.discount_value).toLocaleString('ja-JP')}${template.discount_kind === 'percent' ? '%' : '引き'}` : 'クーポン条件を確認';
   const pricing = calculateRecipeSetPricing(
     recipe.ingredients,
@@ -32,7 +33,7 @@ export const CouponConfirmationPage: React.FC = () => {
   const selectionValid = Boolean(pendingCouponSelection && recipe.id === pendingCouponSelection.recipeId && template);
 
   const handleClaim = async () => {
-    if (claiming || claimedCouponId || !selectionValid || !pendingCouponSelection) return;
+    if (claiming || claimedCouponId || existingCoupon || customerLoading || !selectionValid || !pendingCouponSelection) return;
     setClaiming(true);
     setClaimError('');
     try {
@@ -392,6 +393,7 @@ export const CouponConfirmationPage: React.FC = () => {
           {/* Primary Action Area */}
           <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-md flex flex-col gap-space-sm">
             {claimError && <p role="alert" className="text-error">{claimError}</p>}
+            {existingCoupon && !claimedCouponId && <div role="status" className="p-space-sm rounded-lg bg-surface-container-low text-on-surface-variant font-body-sm">このクーポンは取得済みです。<Link to={`/my-coupons/${existingCoupon.id}`} className="text-primary font-bold underline">マイクーポンで状態を確認する</Link></div>}
             {!selectionValid && !claimedCouponId && (
               <p role="status" className="p-space-sm rounded-lg bg-surface-container-low text-on-surface-variant font-body-sm text-body-sm">
                 クーポンを取得するには、レシピセット詳細で対象食材を選んでください。
@@ -401,9 +403,9 @@ export const CouponConfirmationPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleClaim}
-                disabled={claiming || !selectionValid}
+                disabled={claiming || !selectionValid || Boolean(existingCoupon) || customerLoading}
                 className={`w-full py-space-md px-space-lg rounded-xl bg-secondary-container hover:bg-secondary text-on-secondary font-headline-md text-body-lg font-bold flex items-center justify-center gap-space-xs shadow-md transition-all active:scale-[0.99] cursor-pointer ${
-                  claiming || !selectionValid ? 'opacity-50 pointer-events-none' : ''
+                  claiming || !selectionValid || existingCoupon || customerLoading ? 'opacity-50 pointer-events-none' : ''
                 }`}
               >
                 <span
@@ -414,7 +416,7 @@ export const CouponConfirmationPage: React.FC = () => {
                   {claiming ? 'progress_activity' : 'bookmark_add'}
                 </span>
                 <span>
-                  {claiming ? '処理中...' : !selectionValid ? 'レシピセットで対象食材を選択してください' : 'このクーポンを取得してマイクーポンへ保存する'}
+                  {claiming ? '処理中...' : existingCoupon ? '取得済みクーポンを確認してください' : !selectionValid ? 'レシピセットで対象食材を選択してください' : 'このクーポンを取得してマイクーポンへ保存する'}
                 </span>
               </button>
             ) : (

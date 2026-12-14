@@ -7,6 +7,7 @@ import preparedFoodImage from '../data/preparedFood.svg';
 import dairyImage from '../data/dairy.svg';
 import bakeryImage from '../data/bakery.svg';
 import pantryImage from '../data/pantry.svg';
+import { japanToday } from '../utils/japanDate';
 
 const categories: ProductCategory[] = ['精肉', '鮮魚', '青果', '惣菜・弁当', '日配・乳製品', 'ベーカリー', '調味料・加工品'];
 const category = (value: string): ProductCategory => {
@@ -44,7 +45,7 @@ export function branchToStore(branch: Branch): Store {
 }
 
 export function productToMaster(product: Product): ProductMaster {
-  return { id: String(product.id), janCode: product.jan || '', name: product.name, spec: product.spec || '', origin: '',
+  return { id: String(product.id), janCode: product.jan || '', name: product.name, spec: product.spec || '', origin: product.origin || '',
     category: category(product.category), categoryCode: 'processed', standardPriceExclTax: 0,
     standardPriceInclTax: 0, taxRate: 8, aiRole: 'sub', imageUrl: productCategoryImage(product.category), description: product.description,
     allergens: product.allergens, activeLotCount: 0, status: 'active' };
@@ -59,7 +60,7 @@ export function lotToDisplay(lot: PublicLot | StaffLot): StoreLot {
     category: category(lot.product.category), imageUrl: productCategoryImage(lot.product.category), shelfLocation: staff?.shelf_location || '',
     shelfShort: staff?.shelf_location || '', registeredAt: '', expiryDate: lot.expiry_date,
     expiryTime: staff?.expiry_time || '', expiryLabel: dateLabel(lot.expiry_date), remainingTimeLabel: '',
-    isUrgentToday: lot.expiry_date === new Date().toISOString().slice(0, 10), originalPrice: regular,
+    isUrgentToday: lot.expiry_date === japanToday(), originalPrice: regular,
     discountPercent: regular ? Math.floor((regular - sale) * 100 / regular) : 0, discountedPrice: sale,
     stockQty: staff?.quantity || 0, stockUnit: staff?.product.stock_unit || '', stockBadge: '',
     campaignTag: '', aiRecipeTag: '', aiEnabled: staff?.recommendation_enabled || false,
@@ -96,7 +97,7 @@ export function recipeToDisplay(detail: RecipeDetail, preview?: RecipePreview, s
 }
 
 export function couponToDisplay(coupon: Coupon, recipeSet?: RecipeSet): CustomerCoupon {
-  return { id: coupon.token, token: coupon.token, title: coupon.title, subtitle: coupon.terms,
+  return { id: coupon.token, token: coupon.token, templateId: coupon.template_id, title: coupon.title, subtitle: coupon.terms,
     discountKind: coupon.discount_kind, discountValue: price(coupon.discount_value),
     storeId: String(coupon.branch_id), storeName: coupon.branch_name,
     discountAmountYen: coupon.discount_kind === 'yen' ? price(coupon.discount_value) : 0,

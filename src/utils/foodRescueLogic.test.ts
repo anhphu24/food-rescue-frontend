@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lotToDisplay, profileToDisplay } from '../api/adapters';
+import { lotToDisplay, productToMaster, profileToDisplay } from '../api/adapters';
+import { collectPages } from '../api/pagination';
+import { classifyExpiry, japanToday } from './japanDate';
+import { selectUnissuedTemplate } from './couponOwnership';
 import type { CustomerProfile, PublicLot } from '../api/types';
 import {
   calculateLotDiscountedPrice,
@@ -11,7 +14,7 @@ import {
   prioritizeStoresByAddress,
   validateJanCode,
 } from './foodRescueLogic';
-import type { ProductMaster, RecipeIngredient, Store, StoreLot } from '../types';
+import type { CustomerCoupon, ProductMaster, RecipeIngredient, Store, StoreLot } from '../types';
 
 const mockMasters: ProductMaster[] = [
   {
@@ -173,13 +176,55 @@ test('display pricing accepts a configured minimum without a global ingredient r
 test('public lot adapter does not fabricate stock quantity', () => {
   const lot: PublicLot = { id: 7, branch_id: 2, regular_price: '250.00', sale_price: '180.00',
     expiry_date: '2026-12-31', date_kind: 'best_before', availability: 'CURRENTLY_LISTED',
-    product: { id: 9, chain_id: 1, name: 'トマト', description: '', category: '野菜', jan: null,
+    product: { id: 9, chain_id: 1, name: 'トマト', description: '', category: '野菜', jan: null, origin: null,
       storage: 'ambient', allergens: [], spec: null, net_weight_grams: '200.00', images: [] } };
   const displayed = lotToDisplay(lot);
   assert.equal(displayed.productName, 'トマト');
   assert.equal(displayed.discountedPrice, 180);
   assert.equal(displayed.stockQty, 0);
   assert.equal(displayed.storeId, '2');
+});
+
+test('customer pagination loads later pages and fails rather than silently truncating', async () => {
+  const pages: number[] = [];
+  const all = await collectPages(async (page) => {
+    pages.push(page);
+    return { count: 3, previous: page === 1 ? null : '?page=1',
+      next: page === 1 ? '?page=2' : null, results: page === 1 ? [1, 2] : [3] };
+  });
+  assert.deepEqual(all, [1, 2, 3]);
+  assert.deepEqual(pages, [1, 2]);
+  await assert.rejects(() => collectPages(async () => ({ count: 999, previous: null,
+    next: '?page=2', results: [1] }), 2), /すべてのデータ/);
+});
+
+test('expiry classification uses Asia/Tokyo and keeps expired stock separate', () => {
+  const now = new Date('2026-12-14T15:30:00Z'); // 15 December, 00:30 JST
+  assert.equal(japanToday(now), '2026-12-15');
+  assert.equal(classifyExpiry('2026-12-14', null, now), 'expired');
+  assert.equal(classifyExpiry('2026-12-15', '00:20', now), 'expired');
+  assert.equal(classifyExpiry('2026-12-15', '01:00', now), 'today');
+  assert.equal(classifyExpiry('2026-12-16', null, now), 'future');
+  const withinMinute = new Date('2026-12-14T03:30:01Z'); // 12:30:01 JST
+  assert.equal(classifyExpiry('2026-12-14', '12:30:59', withinMinute), 'today');
+  assert.equal(classifyExpiry('2026-12-14', '12:30:01', withinMinute), 'expired');
+});
+
+test('public product origin is displayed only when supplied by the API', () => {
+  const product = { id: 9, chain_id: 1, name: 'トマト', description: '', category: '野菜', jan: null,
+    origin: '北海道', storage: 'ambient', allergens: [], spec: null, net_weight_grams: '200.00', images: [] };
+  assert.equal(productToMaster(product).origin, '北海道');
+  assert.equal(productToMaster({ ...product, origin: null }).origin, '');
+});
+
+test('a previously issued template is unavailable regardless of coupon status', () => {
+  const templates = [{ id: 5 }, { id: 6 }];
+  for (const status of ['ACQUIRED', 'USED', 'EXPIRED'] as const) {
+    const owned = [{ id: 'owned-token', templateId: 5, status }] as CustomerCoupon[];
+    assert.equal(selectUnissuedTemplate(templates, () => true, owned).template?.id, 6);
+    const onlyOwned = selectUnissuedTemplate(templates.slice(0, 1), () => true, owned);
+    assert.equal(onlyOwned.existingCoupon?.id, 'owned-token');
+  }
 });
 
 test('customer profile adapter clears fields absent from the current account', () => {
