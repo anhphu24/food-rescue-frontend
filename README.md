@@ -110,3 +110,7 @@ npm.cmd run build -- --outDir "$env:TEMP\food-rescue-frontend-dist"
 - [画面とルートの対応表](docs/SCREEN_MAPPING.md)
 - [デザインガイド](references/design-system/DESIGN.md)
 - [Food Rescue バックエンド](https://github.com/anhphu24/Graduation-project)：Django、PostgreSQL、業務要件、データベース設計書
+
+## Phase 3.3E クーポン取得
+
+C06 は食材セット作成とクーポン発行を一つの API 要求で行います。通信が途切れた場合、同じ選択内容を保持して再試行し、バックエンドに保存済みの結果を取得できます。クーポン取得だけで在庫数量は変わりません。従来の個別 API は互換性のため維持しています。

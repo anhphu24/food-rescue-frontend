@@ -27,6 +27,8 @@ export interface CustomerSearchDraft {
 
 export type RecipeFilterTab = 'recommended' | 'quick' | 'saving' | 'healthy';
 
+type AcquisitionRequest = { template_id: number; branch_id: number; recipe_id: number; items: Array<{ lot_id: number; quantity: number }> };
+
 const EMPTY_SEARCH_DRAFT: CustomerSearchDraft = {
   query: '', category: 'すべて', sortBy: 'discount_desc', rescueOnly: false,
 };
@@ -74,7 +76,7 @@ interface AppContextValue {
 
   coupons: CustomerCoupon[];
   couponTemplates: CouponTemplate[];
-  issueRecipeCoupon: (recipeId: string, selectedProductIds: string[]) => Promise<CustomerCoupon>;
+  issueRecipeCoupon: (recipeId: string, selectedProductIds: string[], templateId: number) => Promise<CustomerCoupon>;
   pendingCouponSelection: { recipeId: string; selectedIngredientIds: string[] } | null;
   setPendingCouponSelection: (
     selection: { recipeId: string; selectedIngredientIds: string[] } | null
@@ -132,6 +134,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [apiError, setApiError] = useState<string | null>(null);
   const [customerLoading, setCustomerLoading] = useState(false);
   const customerRequest = useRef(0);
+  const pendingAcquisition = useRef<{ key: string; body: AcquisitionRequest } | null>(null);
   const authRequest = useRef(0);
   const identity = useRef<number | null>(null);
   const [storeModalOpen, setStoreModalOpen] = useState(false);
@@ -155,6 +158,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const getCustomerScroll = useCallback((locationKey: string) => customerScrollPositions.current.get(locationKey), []);
 
   const clearCustomerDrafts = () => {
+    pendingAcquisition.current = null;
     setSearchDraft(EMPTY_SEARCH_DRAFT);
     setRecipeFilterTab('recommended');
     setRecipeIngredientSelections({});
@@ -354,40 +358,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch((error) => setApiError(error instanceof Error ? error.message : 'レシピを保存できません。'));
   };
 
-  const issueRecipeCoupon = async (recipeId: string, selectedProductIds: string[]): Promise<CustomerCoupon> => {
+  const issueRecipeCoupon = async (recipeId: string, selectedProductIds: string[], templateId: number): Promise<CustomerCoupon> => {
     if (!session || session.profile?.role !== 'customer') throw new Error('クーポンを取得するにはログインしてください。');
     if (!selectedStoreId) throw new Error('店舗を選択してください。');
-    const [preview, templates, ownedCoupons] = await Promise.all([
-      api.recipes.preview(selectedStoreId, recipeId),
-      collectPages((page) => api.coupons.templates(selectedStoreId, page)),
-      collectPages((page) => api.coupons.mine({ page, page_size: 100 })),
-    ]);
-    const selected = new Set([...selectedProductIds.map(Number),
-      ...preview.ingredients.filter((ingredient) => ingredient.required).map((ingredient) => ingredient.product_id)]);
-    for (const ingredient of preview.ingredients) {
-      if (ingredient.required && !selected.has(ingredient.product_id)) throw new Error('必須食材を選択してください。');
+    const retryKey = JSON.stringify([session.user.id, selectedStoreId, recipeId, templateId, [...selectedProductIds].sort()]);
+    let body = pendingAcquisition.current?.key === retryKey ? pendingAcquisition.current.body : null;
+    if (!body) {
+      const [preview, templates, ownedCoupons] = await Promise.all([
+        api.recipes.preview(selectedStoreId, recipeId),
+        collectPages((page) => api.coupons.templates(selectedStoreId, page)),
+        collectPages((page) => api.coupons.mine({ page, page_size: 100 })),
+      ]);
+      const selected = new Set([...selectedProductIds.map(Number),
+        ...preview.ingredients.filter((ingredient) => ingredient.required).map((ingredient) => ingredient.product_id)]);
+      const { template } = selectUnissuedTemplate(templates, (item) => item.id === templateId && item.recipe_id === Number(recipeId)
+        && item.target_products.every((target) => !target.required || selected.has(target.product_id))
+        && preview.ingredients.filter((ingredient) => selected.has(ingredient.product_id))
+          .reduce((total, ingredient) => total + (item.target_products.find((target) => target.product_id === ingredient.product_id)?.required_quantity || 1), 0)
+          >= (item.min_required_items ?? 0), ownedCoupons.map((coupon) => couponToDisplay(coupon)));
+      if (!template) throw new Error('選択した食材に適用できるクーポンはありません。');
+      const items = preview.ingredients.filter((ingredient) => selected.has(ingredient.product_id)).map((ingredient) => {
+        const lot = ingredient.candidate_lots[0];
+        if (!lot) throw new Error(`${ingredient.product_id} の食材は現在購入できません。`);
+        const rule = template.target_products.find((target) => target.product_id === ingredient.product_id);
+        return { lot_id: lot.id, quantity: rule?.required_quantity || 1 };
+      });
+      body = { template_id: template.id, branch_id: Number(selectedStoreId), recipe_id: Number(recipeId), items };
+      pendingAcquisition.current = { key: retryKey, body };
     }
-    const { template, existingCoupon } = selectUnissuedTemplate(templates, (item) => item.recipe_id === Number(recipeId)
-      && item.target_products.every((target) => !target.required || selected.has(target.product_id))
-      && preview.ingredients.filter((ingredient) => selected.has(ingredient.product_id))
-        .reduce((total, ingredient) => total + (item.target_products.find((target) => target.product_id === ingredient.product_id)?.required_quantity || 1), 0)
-        >= (item.min_required_items ?? 0), ownedCoupons.map((coupon) => couponToDisplay(coupon)));
-    if (!template) throw new Error('選択した食材に適用できるクーポンはありません。');
-    if (existingCoupon) {
-      setCoupons((previous) => previous.some((coupon) => coupon.id === existingCoupon.id) ? previous : [existingCoupon, ...previous]);
-      throw new Error('このクーポンは取得済みです。マイクーポンで状態を確認してください。');
+    let acquired;
+    try { acquired = await api.coupons.acquire(body); }
+    catch (error) {
+      if (!(error instanceof ApiError && error.status === 0)) pendingAcquisition.current = null;
+      throw error;
     }
-    const targets = preview.ingredients.filter((ingredient) => selected.has(ingredient.product_id));
-    const items = targets.map((ingredient) => {
-      const lot = ingredient.candidate_lots[0];
-      if (!lot) throw new Error(`${ingredient.product_id} の食材は現在購入できません。`);
-      const rule = template.target_products.find((target) => target.product_id === ingredient.product_id);
-      return { lot_id: lot.id, quantity: rule?.required_quantity || 1 };
-    });
-    const recipeSet = await api.recipes.createSet({ branch_id: Number(selectedStoreId), recipe_id: Number(recipeId), items });
-    const issued = await api.coupons.issue(template.id, recipeSet.id);
-    const displayed = couponToDisplay(issued, recipeSet);
-    setCoupons((previous) => [displayed, ...previous]);
+    pendingAcquisition.current = null;
+    if (identity.current !== session.user.id) throw new Error('アカウントが変更されました。現在のアカウントで再確認してください。');
+    const displayed = couponToDisplay(acquired.coupon, acquired.recipe_set);
+    setCoupons((previous) => previous.some((coupon) => coupon.id === displayed.id) ? previous : [displayed, ...previous]);
     return displayed;
   };
 

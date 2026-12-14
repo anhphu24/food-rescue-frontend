@@ -1,5 +1,5 @@
 import { queryString, requestApi } from './client';
-import type { Branch, Campaign, Coupon, CouponTemplate, CouponVerification, CustomerProfile, Dashboard, Membership, Page, PublicLot, RecipeDetail, RecipeDiscovery, RecipePreview, RecipeRecommendation, RecipeSet, RecipeSummary, Redemption, SavedRecipe, Session, StaffLot, StaffProduct } from './types';
+import type { Branch, Campaign, Coupon, CouponAcquisition, CouponTemplate, CouponVerification, CustomerProfile, Dashboard, Membership, Page, PublicLot, RecipeDetail, RecipeDiscovery, RecipePreview, RecipeRecommendation, RecipeSet, RecipeSummary, Redemption, SavedRecipe, Session, StaffLot, StaffProduct } from './types';
 
 const branch = (id: number | string) => `/branches/${encodeURIComponent(String(id))}`;
 
@@ -53,6 +53,7 @@ export const api = {
     mine: (params: { status?: Coupon['status']; page?: number; page_size?: number } = {}) => requestApi<Page<Coupon>>(`/me/coupons${queryString(params)}`),
     detail: (token: string) => requestApi<Coupon>(`/me/coupons/${encodeURIComponent(token)}`),
     issue: (templateId: number, recipeSetId: number) => requestApi<Coupon>('/me/coupons', { method: 'POST', body: { template_id: templateId, recipe_set_id: recipeSetId } }),
+    acquire: (body: { template_id: number; branch_id: number; recipe_id: number; items: Array<{ lot_id: number; quantity: number }> }) => requestApi<CouponAcquisition>('/me/coupon-acquisitions', { method: 'POST', body }),
     verify: (branchId: number | string, token: string) => requestApi<CouponVerification>(`${branch(branchId)}/coupons/verify`, { method: 'POST', body: { token } }),
     redeem: (branchId: number | string, token: string, body: { request_key: string; applied_discount_amount: string; verified_at: string; items: Array<{ recipe_set_item_id: number; verified_quantity: number; confirmed_unit_price: string }> }) => requestApi<Redemption>(`${branch(branchId)}/coupons/${encodeURIComponent(token)}/redemptions`, { method: 'POST', body }),
   },

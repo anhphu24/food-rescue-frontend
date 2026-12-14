@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { calculateRecipeSetPricing } from '../../utils/foodRescueLogic';
@@ -11,6 +11,14 @@ export const CouponConfirmationPage: React.FC = () => {
   const [claiming, setClaiming] = useState(false);
   const [claimedCouponId, setClaimedCouponId] = useState<string | null>(null);
   const [claimError, setClaimError] = useState('');
+  const claimTemplateId = useRef<number | null>(null);
+  const selectionKey = JSON.stringify([selectedStore.id, pendingCouponSelection]);
+
+  useEffect(() => {
+    claimTemplateId.current = null;
+    setClaimedCouponId(null);
+    setClaimError('');
+  }, [selectionKey]);
 
   const recipe = recipes.find((r) => r.id === pendingCouponSelection?.recipeId);
   if (!recipe) return <div className="max-w-6xl mx-auto p-space-lg" role="status">{customerLoading ? 'レシピを読み込み中…' : apiError || 'レシピセットが見つかりません。'} <Link to="/ai-recipes">レシピを探す</Link></div>;
@@ -33,11 +41,12 @@ export const CouponConfirmationPage: React.FC = () => {
   const selectionValid = Boolean(pendingCouponSelection && recipe.id === pendingCouponSelection.recipeId && template);
 
   const handleClaim = async () => {
-    if (claiming || claimedCouponId || existingCoupon || customerLoading || !selectionValid || !pendingCouponSelection) return;
+    if (claiming || claimedCouponId || existingCoupon || customerLoading || !selectionValid || !pendingCouponSelection || !template) return;
+    claimTemplateId.current ??= template.id;
     setClaiming(true);
     setClaimError('');
     try {
-      const created = await issueRecipeCoupon(recipe.id, pendingCouponSelection.selectedIngredientIds);
+      const created = await issueRecipeCoupon(recipe.id, pendingCouponSelection.selectedIngredientIds, claimTemplateId.current);
       setClaimedCouponId(created.id);
     } catch (error) { setClaimError(error instanceof Error ? error.message : 'クーポンを取得できません。'); }
     finally { setClaiming(false); }
