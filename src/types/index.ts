@@ -148,7 +148,6 @@ export interface CustomerCoupon {
     category: string;
     price: number;
     originalPrice?: number;
-    aisle: string;
     badge?: string;
     janCode: string;
     imageUrl: string;

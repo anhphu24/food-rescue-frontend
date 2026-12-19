@@ -104,7 +104,7 @@ export function couponToDisplay(coupon: Coupon, recipeSet?: RecipeSet): Customer
     minItemsRequired: 0, items: (recipeSet?.items || []).map((item) => ({
       name: item.product_name_snapshot, spec: item.spec_snapshot || '', category: 'セット選択商品',
       price: price(item.sale_price_snapshot), originalPrice: price(item.regular_price_snapshot),
-      aisle: item.shelf_location_snapshot || '店頭', janCode: item.jan_snapshot || '',
+      janCode: item.jan_snapshot || '',
       imageUrl: productImageFallback,
     })), status: coupon.status, acquiredAt: dateLabel(coupon.issued_at),
     validUntilLabel: dateLabel(coupon.expires_at), expiresAtIso: coupon.expires_at, imageUrl: productImageFallback, co2ReductionKg: 0 };

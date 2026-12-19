@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { productImageFallback } from '../../api/adapters';
@@ -6,7 +6,7 @@ import { productImageFallback } from '../../api/adapters';
 export const ProductDetailPage: React.FC = () => {
   const { id } = useParams();
   const { storeLots, activeStoreLots, selectedStore, recipes, couponTemplates, productMasters, apiError, customerLoading } = useApp();
-  const [shelfModalOpen, setShelfModalOpen] = useState(false);
+  const shelfGuide = useRef<HTMLDialogElement>(null);
 
   const lot = storeLots.find((l) => l.id === id && l.storeId === selectedStore.id);
   if (!lot) return <div className="max-w-6xl mx-auto p-space-lg" role="status">{customerLoading ? '商品を読み込み中…' : apiError || '商品が見つかりません。'} <Link to="/products">商品一覧へ</Link></div>;
@@ -93,7 +93,7 @@ export const ProductDetailPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Shelf Location Banner with Map Modal Trigger */}
+          {/* Customer-facing guidance for finding the product in store. */}
           <div className="bg-surface-container-lowest rounded-2xl p-space-md shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm">
             <div className="flex items-center gap-space-sm">
               <div className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
@@ -101,17 +101,17 @@ export const ProductDetailPage: React.FC = () => {
               </div>
               <div>
                 <span className="font-label-caption text-label-caption text-on-surface-variant">
-                  売り場ロケーション（{selectedStore.name}）
+                  売り場のご案内（{selectedStore.name}）
                 </span>
                 <div className="font-body-lg text-body-lg font-bold text-on-surface">
-                  {lot.shelfLocation || '店舗でご確認ください'}
+                  売り場は店頭スタッフにお尋ねください
                 </div>
               </div>
             </div>
             <button
               type="button"
-              disabled={!lot.shelfLocation}
-              onClick={() => setShelfModalOpen(true)}
+              aria-haspopup="dialog"
+              onClick={() => shelfGuide.current?.showModal()}
               className="inline-flex items-center justify-center gap-1.5 px-space-md py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary font-body-sm text-body-sm font-bold transition-colors shrink-0 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">map</span>
@@ -332,53 +332,50 @@ export const ProductDetailPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Shelf Map Modal (Preserved from Stitch C03) */}
-      {shelfModalOpen && (
+      <dialog
+        ref={shelfGuide}
+        aria-labelledby="shelf-guide-heading"
+        className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-transparent p-space-md open:flex items-center justify-center backdrop:bg-on-background/50 backdrop:backdrop-blur-sm"
+        onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}
+      >
         <div
-          className="fixed inset-0 z-50 bg-on-background/50 backdrop-blur-sm flex items-center justify-center p-space-md"
-          onClick={() => setShelfModalOpen(false)}
-          role="dialog"
-          aria-modal="true"
+          className="bg-surface-container-lowest rounded-2xl max-w-lg w-full p-space-lg shadow-2xl flex flex-col gap-space-md"
         >
-          <div
-            className="bg-surface-container-lowest rounded-2xl max-w-lg w-full p-space-lg shadow-2xl flex flex-col gap-space-md"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-[24px]">map</span>
-                <h3 className="font-headline-md text-headline-md text-on-surface">
-                  {selectedStore.name} 売り場案内
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShelfModalOpen(false)}
-                className="p-1 rounded-full text-outline hover:bg-surface-container cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-primary text-[24px]">map</span>
+              <h3 id="shelf-guide-heading" className="font-headline-md text-headline-md text-on-surface">
+                {selectedStore.name}の売り場案内
+              </h3>
             </div>
-
-            <div className="bg-surface-container-low rounded-xl p-space-md flex items-center gap-space-sm">
-              <span className="material-symbols-outlined text-primary text-[28px]">pin_drop</span>
-              <span className="font-body-md font-bold text-on-surface">{lot.shelfLocation}</span>
-            </div>
-
-            <p className="font-body-sm text-body-sm text-on-surface-variant">
-              対象場所: <strong className="text-on-surface">{lot.shelfLocation}</strong>
-            </p>
-
             <button
               type="button"
-              onClick={() => setShelfModalOpen(false)}
-              className="w-full py-3 rounded-xl bg-primary text-on-primary font-headline-md text-body-md font-bold cursor-pointer hover:bg-primary-container transition-colors text-center"
+              onClick={() => shelfGuide.current?.close()}
+              aria-label="閉じる"
+              className="p-1 rounded-full text-outline hover:bg-surface-container cursor-pointer"
             >
-              閉じてお買い物を続ける
+              <span className="material-symbols-outlined text-[20px]">close</span>
             </button>
           </div>
+
+          <div className="bg-surface-container-low rounded-xl p-space-md flex items-center gap-space-sm">
+            <span className="material-symbols-outlined text-primary text-[28px]">pin_drop</span>
+            <span className="font-body-md font-bold text-on-surface">{lot.productName}</span>
+          </div>
+
+          <p className="font-body-sm text-body-sm text-on-surface-variant">
+            この商品をお探しの際は、この画面を店頭スタッフにお見せください。
+          </p>
+
+          <button
+            type="button"
+            onClick={() => shelfGuide.current?.close()}
+            className="w-full py-3 rounded-xl bg-primary text-on-primary font-headline-md text-body-md font-bold cursor-pointer hover:bg-primary-container transition-colors text-center"
+          >
+            閉じてお買い物を続ける
+          </button>
         </div>
-      )}
+      </dialog>
     </div>
   );
 };

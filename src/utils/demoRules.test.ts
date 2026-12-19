@@ -39,6 +39,7 @@ test('coupon display uses persisted recipe-set purchase snapshots', () => {
   assert.equal(displayed.items.length, 1);
   assert.equal(displayed.items[0].name, 'トマト');
   assert.equal(displayed.items[0].price, 180);
+  assert.equal(JSON.stringify(displayed.items).includes('青果'), false);
   assert.equal(displayed.status, 'ACQUIRED');
 });
 

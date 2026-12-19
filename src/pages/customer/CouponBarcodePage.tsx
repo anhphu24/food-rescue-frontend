@@ -248,7 +248,7 @@ export const CouponBarcodePage: React.FC = () => {
                         </span>
                       </div>
                       <span className="font-label-badge text-label-badge text-primary font-bold">
-                        {idx + 1}. {item.aisle}
+                        対象商品 {idx + 1}
                       </span>
                       <p className="font-body-md text-body-md font-bold text-on-surface leading-snug">
                         {item.name}
