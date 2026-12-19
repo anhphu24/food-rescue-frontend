@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { accountInitial } from './accountIdentity';
 import assert from 'node:assert/strict';
 import { couponToDisplay } from '../api/adapters';
 import type { Coupon, RecipeSet } from '../api/types';
@@ -39,4 +40,11 @@ test('coupon display uses persisted recipe-set purchase snapshots', () => {
   assert.equal(displayed.items[0].name, 'トマト');
   assert.equal(displayed.items[0].price, 180);
   assert.equal(displayed.status, 'ACQUIRED');
+});
+
+test('account avatar uses the first display character of the current user', () => {
+  assert.equal(accountInitial(' 山田 太郎 '), '山');
+  assert.equal(accountInitial('𠮷田'), '𠮷');
+  assert.equal(accountInitial('Anh Phú'), 'A');
+  assert.equal(accountInitial('   '), '人');
 });

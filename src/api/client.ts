@@ -1,3 +1,5 @@
+export const sessionCheckEvent = 'food-rescue:verify-session';
+
 export class ApiError extends Error {
   constructor(public readonly status: number, public readonly code: string, message: string,
     public readonly fields?: Record<string, unknown>) {
@@ -46,6 +48,9 @@ export async function requestApi<T>(path: string, options: ApiOptions = {}): Pro
   if (!response.ok) {
     const detail = data && typeof data === 'object' && 'error' in data
       ? (data as { error?: { code?: string; message?: string; fields?: Record<string, unknown> } }).error : undefined;
+    if (response.status === 401 && !path.startsWith('/auth/') && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(sessionCheckEvent));
+    }
     throw new ApiError(response.status, detail?.code || 'HTTP_ERROR',
       detail?.message || `処理できませんでした（${response.status}）。`, detail?.fields);
   }

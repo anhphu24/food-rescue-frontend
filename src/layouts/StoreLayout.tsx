@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate, useOutletContext } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate, useLocation, useOutletContext } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { api, type Membership } from '../api/services';
 import { StoreSwitchModal } from '../components/StoreSwitchModal';
@@ -15,12 +15,13 @@ export interface StoreAccess {
 export const useStoreAccess = () => useOutletContext<StoreAccess>();
 
 export const StoreLayout: React.FC = () => {
-  const { selectedStore, selectStore, session, authReady, storeModalOpen, setStoreModalOpen } = useApp();
+  const { selectedStore, selectStore, session, authReady, authError, refreshSession, storeModalOpen, setStoreModalOpen } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [access, setAccess] = useState<StoreAccess | null>(null);
   const [accessLoading, setAccessLoading] = useState(true);
   const [accessError, setAccessError] = useState('');
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   const allowedIds = session?.branches.map((branch) => String(branch.id)) || [];
   useEffect(() => {
@@ -64,10 +65,11 @@ export const StoreLayout: React.FC = () => {
     { to: '/store/settings', label: '店舗設定・スタッフ', icon: 'settings', end: false },
   ];
 
+  if (authError) return <div role="alert" className="p-space-lg text-on-surface">ログイン状態を確認できませんでした。<button type="button" className="ml-2 text-primary underline" onClick={() => void refreshSession()}>再試行</button></div>;
   if (!authReady || accessLoading || (session?.profile?.role === 'shop' && allowedIds.length && !allowedIds.includes(selectedStore.id))) {
     return <PageLoading />;
   }
-  if (!session) return <div className="min-h-screen bg-surface p-space-lg text-on-surface"><p>店舗管理画面へのログインが必要です。</p><Link className="text-primary underline" to="/auth">ログイン画面へ</Link></div>;
+  if (!session) return <div className="min-h-screen bg-surface p-space-lg text-on-surface"><p>店舗管理画面へのログインが必要です。</p><Link className="text-primary underline" to="/auth" state={{ returnTo: pathname }}>ログイン画面へ</Link></div>;
   if (session.profile?.role !== 'shop' || !allowedIds.length || !access) {
     return <div className="min-h-screen bg-surface p-space-lg text-on-surface" role="alert"><p>{accessError || 'この店舗を利用する権限がありません。'}</p><Link className="text-primary underline" to="/">お客様画面へ</Link></div>;
   }
@@ -220,14 +222,14 @@ export const StoreLayout: React.FC = () => {
             <div className="flex items-center gap-space-xs sm:gap-space-md shrink-0">
               <div className="hidden md:flex items-center gap-space-xs px-space-sm py-space-xs rounded-full bg-surface-container-lowest text-on-surface font-label-badge text-label-badge">
                 <span className="material-symbols-outlined text-primary text-[16px]">schedule</span>
-                <span>営業中 {selectedStore.hours}</span>
+                <span>営業時間 {selectedStore.hours || '未登録'}</span>
               </div>
 
               <button
                 type="button"
                 onClick={() => navigate('/store/lots')}
                 className="relative p-space-xs rounded-full hover:bg-surface-container transition-colors text-on-surface-variant hover:text-on-surface cursor-pointer"
-                aria-label="通知"
+                aria-label="在庫一覧を確認" title="在庫一覧を確認"
               >
                 <span className="material-symbols-outlined text-[22px]">notifications</span>
                 <span className="absolute top-1 right-1 w-2 h-2 bg-secondary rounded-full"></span>

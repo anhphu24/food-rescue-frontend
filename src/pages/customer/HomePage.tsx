@@ -675,10 +675,10 @@ export const HomePage: React.FC = () => {
                 <span className="material-symbols-outlined text-[32px]">bento</span>
               </div>
               <span className="font-headline-md text-body-lg text-on-surface font-bold">
-                日配品・豆腐・納豆
+                惣菜・弁当
               </span>
               <span className="font-label-caption text-label-caption text-on-surface-variant mt-1">
-                麺類・練り物・惣菜
+                お弁当・おかず
               </span>
               <span className="mt-space-sm font-label-badge text-label-badge text-primary bg-primary-fixed/40 px-2 py-0.5 rounded-full font-bold">
                 {featuredLots.filter((lot) => lot.category === '惣菜・弁当').length}品掲載
@@ -696,7 +696,7 @@ export const HomePage: React.FC = () => {
                 乳製品・卵
               </span>
               <span className="font-label-caption text-label-caption text-on-surface-variant mt-1">
-                牛乳・チーズ・ヨーグルト
+                牛乳・チーズ・豆腐・納豆
               </span>
               <span className="mt-space-sm font-label-badge text-label-badge text-primary bg-primary-fixed/40 px-2 py-0.5 rounded-full font-bold">
                 {featuredLots.filter((lot) => lot.category === '日配・乳製品').length}品掲載

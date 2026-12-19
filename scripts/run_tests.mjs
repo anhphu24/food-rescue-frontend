@@ -3,6 +3,7 @@ import { createServer } from 'vite';
 
 const modules = [
   'src/utils/demoRules.test.ts',
+  'src/utils/authNavigation.test.ts',
   'src/utils/foodRescueLogic.test.ts',
   'src/api/acquisition.test.ts',
 ];

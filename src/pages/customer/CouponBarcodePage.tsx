@@ -296,14 +296,7 @@ export const CouponBarcodePage: React.FC = () => {
                   <span className="text-secondary font-bold">・</span>
                   <span>
                     <strong>店舗スタッフ確認：</strong>
-                    店舗スタッフが購入商品を確認し、
-                    <Link
-                      to={`/store/register?token=${encodeURIComponent(coupon.token)}`}
-                      className="text-primary underline hover:text-primary-container ml-1 font-medium"
-                    >
-                      店舗側レジ確認 (S05)
-                    </Link>
-                    でクーポンを確認します。
+                    レジ担当者にこの画面を提示してください。担当者が店舗用の画面で購入商品とクーポンを確認します。
                   </span>
                 </li>
               </ul>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { prioritizeStoresByAddress } from '../utils/foodRescueLogic';
 
@@ -11,6 +11,16 @@ interface StoreSwitchModalProps {
 export const StoreSwitchModal: React.FC<StoreSwitchModalProps> = ({ open, onClose, allowedIds }) => {
   const { stores, selectedStoreId, selectStore, user } = useApp();
 
+  const dialog = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement;
+    dialog.current?.querySelector('button')?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, [open]);
+
   if (!open) return null;
 
   const orderedStores = prioritizeStoresByAddress(stores.filter((store) => !allowedIds || allowedIds.includes(store.id)), user.prioritizeNearbyByAddress);
@@ -19,12 +29,25 @@ export const StoreSwitchModal: React.FC<StoreSwitchModalProps> = ({ open, onClos
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-on-background/50 backdrop-blur-sm p-space-md"
       onClick={onClose}
+      ref={dialog}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') { event.preventDefault(); onClose(); }
+        if (event.key !== 'Tab') return;
+        const buttons = dialog.current?.querySelectorAll<HTMLButtonElement>('button:enabled');
+        if (!buttons?.length) return;
+        const first = buttons[0], last = buttons[buttons.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault(); last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault(); first.focus();
+        }
+      }}
       role="dialog"
       aria-modal="true"
       aria-label="利用店舗の切り替え"
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-surface-container-lowest p-space-lg shadow-2xl flex flex-col gap-space-md animate-fadeIn"
+        className="w-full max-w-lg max-h-[85dvh] overflow-y-auto rounded-2xl bg-surface-container-lowest p-space-lg shadow-2xl flex flex-col gap-space-md animate-fadeIn"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-space-sm">

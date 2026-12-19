@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { api } from '../api/services';
-import { ApiError } from '../api/client';
+import { ApiError, sessionCheckEvent } from '../api/client';
 import { collectPages, mapInBatches } from '../api/pagination';
 import { selectUnissuedTemplate } from '../utils/couponOwnership';
 import type { CouponTemplate, Session } from '../api/types';
@@ -44,6 +44,9 @@ const EMPTY_USER: UserProfile = { name: '', email: '', memberId: '', rank: '', n
 interface AppContextValue {
   session: Session | null;
   authReady: boolean;
+  authError: string | null;
+  profileError: string | null;
+  refreshProfile: () => Promise<void>;
   apiError: string | null;
   customerLoading: boolean;
   refreshSession: () => Promise<Session | null>;
@@ -131,11 +134,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [user, setUser] = useState<UserProfile>(initial.user);
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [customerLoading, setCustomerLoading] = useState(false);
   const customerRequest = useRef(0);
+  const profileRequest = useRef(0);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const pendingAcquisition = useRef<{ key: string; body: AcquisitionRequest } | null>(null);
   const authRequest = useRef(0);
+  const sessionCheck = useRef<Promise<Session | null> | null>(null);
+  const accountChannel = useRef<BroadcastChannel | null>(null);
   const identity = useRef<number | null>(null);
   const [storeModalOpen, setStoreModalOpen] = useState(false);
   const [pendingCouponSelection, setPendingCouponSelection] = useState<{
@@ -157,7 +165,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
   const getCustomerScroll = useCallback((locationKey: string) => customerScrollPositions.current.get(locationKey), []);
 
-  const clearCustomerDrafts = () => {
+  const clearCustomerDrafts = useCallback(() => {
     pendingAcquisition.current = null;
     setSearchDraft(EMPTY_SEARCH_DRAFT);
     setRecipeFilterTab('recommended');
@@ -165,7 +173,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPendingCouponSelection(null);
     lastAppliedSearchLocation.current = null;
     customerScrollPositions.current.clear();
-  };
+  }, []);
 
   const applySearchRouteParams = useCallback((locationKey: string, query: string | null, category: string | null) => {
     if (lastAppliedSearchLocation.current === locationKey) return;
@@ -185,54 +193,88 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => { try { localStorage.setItem(STORAGE_KEY, customerStoreId); } catch { /* storage unavailable */ } }, [customerStoreId]);
 
-  const refreshSession = useCallback(async (): Promise<Session | null> => {
-    const requestId = ++authRequest.current;
-    try {
-      const current = await api.auth.me();
-      if (requestId !== authRequest.current) return null;
-      if (identity.current !== current.user.id) {
-        clearCustomerDrafts();
-        customerRequest.current += 1;
-        setCoupons([]);
-        setRecipes((previous) => previous.map((recipe) => ({ ...recipe, saved: false })));
-      }
-      identity.current = current.user.id;
-      setSession(current);
-      setUser({ ...EMPTY_USER, isLoggedIn: true, email: current.user.email });
-      setApiError(null);
-      return current;
-    } catch (error) {
-      if (requestId !== authRequest.current) return null;
-      identity.current = null;
+  const changeIdentity = useCallback((next: Session | null, preserveGuestSelection = false) => {
+    const nextId = next?.user.id ?? null;
+    if (identity.current !== nextId) {
+      // A guest may have just selected ingredients. A previous account's drafts are private.
+      if (!preserveGuestSelection || identity.current !== null) clearCustomerDrafts();
       customerRequest.current += 1;
       setCustomerLoading(false);
-      clearCustomerDrafts();
-      setSession(null);
-      setUser(EMPTY_USER);
+      setStoreModalOpen(false);
+      profileRequest.current += 1;
+      setProfileError(null);
       setCoupons([]);
-      setRecipes((previous) => previous.map((recipe) => ({ ...recipe, saved: false })));
-      if (error instanceof ApiError && error.status === 401) setApiError(null);
-      else setApiError(error instanceof Error ? error.message : 'セッションを確認できません。');
-      return null;
-    } finally { setAuthReady(true); }
-  }, []);
+      setRecipes((previous) => previous.map(recipe => ({ ...recipe, saved: false })));
+      setStaffStoreId('');
+      setUser(next ? { ...EMPTY_USER, isLoggedIn: true, email: next.user.email } : EMPTY_USER);
+    }
+    identity.current = nextId;
+    // An unchanged /me response must not start another round of private queries.
+    setSession(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+    setAuthError(null);
+    setAuthReady(true);
+  }, [clearCustomerDrafts]);
 
-  useEffect(() => { void refreshSession(); }, [refreshSession]);
+  const refreshSession = useCallback((): Promise<Session | null> => {
+    if (sessionCheck.current) return sessionCheck.current;
+    const version = authRequest.current;
+    const check = api.auth.me().then(current => {
+      if (authRequest.current === version) changeIdentity(current);
+      return current;
+    }).catch((error: unknown) => {
+      if (authRequest.current === version) {
+        if (error instanceof ApiError && error.status === 401) changeIdentity(null);
+        else {
+          setAuthError('アカウントを確認できません。通信状況を確認して再試行してください。');
+          setAuthReady(true);
+        }
+      }
+      return null;
+    }).finally(() => {
+      if (sessionCheck.current === check) sessionCheck.current = null;
+    });
+    sessionCheck.current = check;
+    return check;
+  }, [changeIdentity]);
+
+  useEffect(() => {
+    const verifyActiveSession = () => {
+      if (identity.current !== null) void refreshSession();
+    };
+    const verifyChangedAccount = () => {
+      setAuthReady(false);
+      void refreshSession();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) verifyChangedAccount();
+    };
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('food-rescue-account') : null;
+    accountChannel.current = channel;
+    channel?.addEventListener('message', verifyChangedAccount);
+    window.addEventListener(sessionCheckEvent, verifyActiveSession);
+    window.addEventListener('pageshow', onPageShow);
+    void refreshSession();
+    return () => {
+      window.removeEventListener(sessionCheckEvent, verifyActiveSession);
+      window.removeEventListener('pageshow', onPageShow);
+      channel?.close();
+      accountChannel.current = null;
+    };
+  }, [refreshSession]);
 
   const login = useCallback(async (identifier: string, password: string) => {
-    const requestId = ++authRequest.current;
+    const version = ++authRequest.current;
+    sessionCheck.current = null;
     const current = await api.auth.login(identifier, password);
-    if (requestId !== authRequest.current) return current;
-    clearCustomerDrafts();
-    customerRequest.current += 1;
-    identity.current = current.user.id;
-    setCoupons([]);
-    setRecipes((previous) => previous.map((recipe) => ({ ...recipe, saved: false })));
-    setSession(current);
-    setUser({ ...EMPTY_USER, isLoggedIn: true, email: current.user.email });
-    setApiError(null);
+    if (version === authRequest.current) {
+      authRequest.current += 1;
+      sessionCheck.current = null;
+      changeIdentity(current, current.profile?.role === 'customer');
+      setApiError(null);
+      accountChannel.current?.postMessage('changed');
+    }
     return current;
-  }, []);
+  }, [changeIdentity]);
 
   const register = useCallback(async (email: string, password: string, profile: { family?: string; given?: string }) => {
     await api.auth.register(email, password, profile);
@@ -240,18 +282,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [login]);
 
   const logout = useCallback(async () => {
-    const requestId = ++authRequest.current;
+    const version = ++authRequest.current;
+    sessionCheck.current = null;
     await api.auth.logout();
-    if (requestId !== authRequest.current) return;
-    clearCustomerDrafts();
-    customerRequest.current += 1;
-    identity.current = null;
-    setCustomerLoading(false);
-    setSession(null);
-    setCoupons([]);
-    setRecipes((previous) => previous.map((recipe) => ({ ...recipe, saved: false })));
-    setUser(EMPTY_USER);
-  }, []);
+    if (version !== authRequest.current) return;
+    authRequest.current += 1;
+    sessionCheck.current = null;
+    changeIdentity(null);
+    setApiError(null);
+    accountChannel.current?.postMessage('changed');
+  }, [changeIdentity]);
 
   useEffect(() => {
     let live = true;
@@ -265,8 +305,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => { live = false; };
   }, []);
 
+  const customerId = session?.profile?.role === 'customer' ? session.user.id : null;
+  const refreshProfile = useCallback(async () => {
+    if (customerId === null || identity.current !== customerId) return;
+    const request = ++profileRequest.current;
+    try {
+      const profile = await api.auth.profile();
+      if (request === profileRequest.current && identity.current === customerId) {
+        setUser(profileToDisplay(profile));
+        setProfileError(null);
+      }
+    } catch {
+      if (request === profileRequest.current && identity.current === customerId) setProfileError('プロフィールを読み込めません。もう一度お試しください。');
+    }
+  }, [customerId]);
+
+  useEffect(() => { void refreshProfile(); }, [refreshProfile]);
+
   const refreshCustomerData = useCallback(async () => {
-    if (!selectedStoreId) return;
+    if (!selectedStoreId || (session?.user.id ?? null) !== identity.current) return;
     const requestId = ++customerRequest.current;
     setCustomerLoading(true);
     try {
@@ -292,9 +349,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (requestId !== customerRequest.current) return;
       setRecipes(details);
       if (session?.profile?.role === 'customer') {
-        const [ownedCoupons, profile] = await Promise.all([
-          collectPages((page) => api.coupons.mine({ page, page_size: 100 })), api.auth.profile(),
-        ]);
+        const ownedCoupons = await collectPages((page) => api.coupons.mine({ page, page_size: 100 }));
         if (requestId !== customerRequest.current) return;
         const shown = await mapInBatches(ownedCoupons, async (coupon) => {
           const recipeSet = coupon.recipe_set_id
@@ -303,7 +358,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         if (requestId !== customerRequest.current) return;
         setCoupons(shown);
-        setUser(profileToDisplay(profile));
       } else { setCoupons([]); }
       setApiError(null);
     } catch (error) { if (requestId === customerRequest.current) setApiError(error instanceof Error ? error.message : 'データを取得できません。'); }
@@ -317,11 +371,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (isStaffPortal) return;
     const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') void refreshCustomerData();
+      if (document.visibilityState === 'visible') {
+        void refreshCustomerData();
+        void refreshProfile();
+      }
     };
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => document.removeEventListener('visibilitychange', refreshWhenVisible);
-  }, [isStaffPortal, refreshCustomerData]);
+  }, [isStaffPortal, refreshCustomerData, refreshProfile]);
 
   const selectedStore = useMemo(
     () => stores.find((s) => s.id === selectedStoreId) || stores[0] || EMPTY_STORE,
@@ -354,7 +411,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const recipe = recipes.find((item) => item.id === recipeId);
     if (!recipe) return;
     const call = recipe.saved ? api.recipes.unsave(Number(recipeId)) : api.recipes.save(Number(recipeId));
-    void call.then(() => setRecipes((previous) => previous.map((item) => item.id === recipeId ? { ...item, saved: !item.saved } : item)))
+    const account = identity.current;
+    void call.then(() => {
+      if (account === identity.current) setRecipes((previous) => previous.map((item) => item.id === recipeId ? { ...item, saved: !item.saved } : item));
+    })
       .catch((error) => setApiError(error instanceof Error ? error.message : 'レシピを保存できません。'));
   };
 
@@ -386,6 +446,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       body = { template_id: template.id, branch_id: Number(selectedStoreId), recipe_id: Number(recipeId), items };
       pendingAcquisition.current = { key: retryKey, body };
     }
+    if (identity.current !== session.user.id) throw new Error('現在のアカウントで食材を選び直してください。');
     let acquired;
     try { acquired = await api.coupons.acquire(body); }
     catch (error) {
@@ -400,14 +461,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateUserAddress = async (address: UserAddress) => {
+    const account = identity.current;
     const profile = await api.auth.updateProfile({ shopping_postal_code: address.postalCode,
       shopping_prefecture: address.prefecture, shopping_city: address.city, shopping_street: address.street });
-    setUser(profileToDisplay(profile));
+    if (account === identity.current) {
+      profileRequest.current += 1;
+      setProfileError(null);
+      setUser(profileToDisplay(profile));
+    }
   };
 
   const togglePrioritizeNearby = async (enabled: boolean) => {
+    const account = identity.current;
     const profile = await api.auth.updateProfile({ prioritize_nearby: enabled });
-    setUser(profileToDisplay(profile));
+    if (account === identity.current) {
+      profileRequest.current += 1;
+      setProfileError(null);
+      setUser(profileToDisplay(profile));
+    }
   };
 
   return (
@@ -415,6 +486,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         session,
         authReady,
+        authError,
+        refreshProfile,
+        profileError,
         apiError,
         customerLoading,
         refreshSession,

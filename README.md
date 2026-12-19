@@ -142,3 +142,15 @@ npm.cmd run build -- --outDir "$env:TEMP\food-rescue-frontend-dist"
 ## Phase 3.3E クーポン取得
 
 C06 は食材セット作成とクーポン発行を一つの API 要求で行います。通信が途切れた場合、同じ選択内容を保持して再試行し、バックエンドに保存済みの結果を取得できます。クーポン取得だけで在庫数量は変わりません。従来の個別 API は互換性のため維持しています。
+
+## アカウント操作のブラウザー回帰テスト
+
+ヘッダー右上のアカウントから、会員情報、保有クーポン、利用店舗の変更、ログアウトを操作できます。ゲストの操作、通信失敗、セッション期限切れ、別の会員への切替も検証します。詳細は [画面一覧](docs/SCREEN_MAPPING.md) を参照してください。
+
+ローカルの両サーバーを起動し、Python の Playwright と Chromium が利用できる環境で、フロントエンドのルートから実行します。異なる2名の検証用顧客を用意し、1人目には保有クーポンが必要です。同じターミナルの環境変数 `FOOD_RESCUE_QA_CUSTOMER_1_EMAIL`、`FOOD_RESCUE_QA_CUSTOMER_1_PASSWORD`、`FOOD_RESCUE_QA_CUSTOMER_2_EMAIL`、`FOOD_RESCUE_QA_CUSTOMER_2_PASSWORD` にローカルで設定した値を使います。
+
+```powershell
+python scripts/test_account_navigation.py
+```
+
+3サイズの Chromium で実際の Django セッションを検証します。失敗時の表示は、対象の HTTP 応答だけをブラウザー内で置き換えて検証します。画面表示と操作結果は区別して記録し、画面が描画されただけで操作を合格と判定しません。

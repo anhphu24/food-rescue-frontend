@@ -1,7 +1,8 @@
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { StoreSwitchModal } from '../components/StoreSwitchModal';
+import { AccountDropdown } from '../components/AccountDropdown';
 import { PageLoading } from '../components/PageLoading';
 import { PageScrollRestoration } from '../components/PageScrollRestoration';
 
@@ -10,10 +11,12 @@ const STITCH_LOGO_URL =
 
 export const CustomerLayout: React.FC = () => {
   const { pathname } = useLocation();
-  const { selectedStore, setStoreModalOpen, storeModalOpen, coupons } = useApp();
+  const { selectedStore, setStoreModalOpen, storeModalOpen, coupons, session, authReady, authError } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
 
+  useEffect(() => setMobileMenuOpen(false), [pathname]);
+  const showStoreEntry = authReady && !authError && (!session || session.profile?.role === 'shop');
   const activeCouponCount = coupons.filter((c) => c.status === 'ACQUIRED').length;
 
   const navItems = [
@@ -93,28 +96,22 @@ export const CustomerLayout: React.FC = () => {
 
           {/* Right: Store Admin Link + Avatar + Mobile Menu Toggle */}
           <div className="flex items-center gap-space-sm shrink-0">
-            <Link
+            {showStoreEntry && <Link
               to="/store"
               className="hidden md:inline-flex items-center gap-space-xs px-space-md py-1.5 rounded-lg bg-surface-container-highest text-on-surface hover:bg-surface-variant transition-colors font-body-sm text-body-sm"
             >
               <span className="material-symbols-outlined text-[18px] text-secondary">badge</span>
               <span>店舗管理システムへ (スタッフ用)</span>
-            </Link>
+            </Link>}
 
-            <Link
-              to="/auth"
-              className="w-8 h-8 rounded-full bg-primary flex items-center justify-center hover:bg-primary-container transition-colors"
-              title="ログイン・アカウント"
-              aria-label="ログイン・アカウント"
-            >
-              <span className="material-symbols-outlined text-on-primary text-[18px]">person</span>
-            </Link>
+            <AccountDropdown onOpen={() => setMobileMenuOpen(false)} />
 
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               className="xl:hidden p-1.5 rounded-lg text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
-              aria-label="メニューを開く"
+              aria-expanded={mobileMenuOpen}
+              aria-label={mobileMenuOpen ? "メニューを閉じる" : "メニューを開く"}
             >
               <span className="material-symbols-outlined text-[24px]">
                 {mobileMenuOpen ? 'close' : 'menu'}
@@ -166,14 +163,14 @@ export const CustomerLayout: React.FC = () => {
               ))}
             </div>
 
-            <Link
+            {showStoreEntry && <Link
               to="/store"
               onClick={() => setMobileMenuOpen(false)}
               className="w-full flex items-center justify-center gap-space-xs px-space-md py-space-sm rounded-lg bg-surface-container-highest text-on-surface font-body-sm font-bold"
             >
               <span className="material-symbols-outlined text-[18px] text-secondary">badge</span>
               <span>店舗管理システムへ (スタッフ用)</span>
-            </Link>
+            </Link>}
           </div>
         )}
       </header>
@@ -191,7 +188,7 @@ export const CustomerLayout: React.FC = () => {
       {/* Customer Footer - Exact Stitch Design */}
       <footer className="w-full bg-surface-container-low text-on-surface-variant mt-space-xl">
         <div className="w-full max-w-7xl mx-auto px-margin-mobile lg:px-margin py-space-xl">
-          <div className="bg-surface-container-lowest rounded-xl p-space-md mb-space-lg shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+          <div id="shopping-guide" tabIndex={-1} className="scroll-mt-20 bg-surface-container-lowest rounded-xl p-space-md mb-space-lg shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
             <div className="flex items-start gap-space-sm">
               <span className="material-symbols-outlined text-secondary text-[22px] flex-shrink-0">
                 info
@@ -249,24 +246,16 @@ export const CustomerLayout: React.FC = () => {
               </p>
               <ul className="space-y-space-xs font-body-sm text-body-sm">
                 <li>
-                  <Link className="hover:text-primary transition-colors" to="/mypage">
-                    食品ロス削減への取り組み
-                  </Link>
+                  <span>食品ロス削減への取り組み（準備中）</span>
                 </li>
                 <li>
-                  <Link className="hover:text-primary transition-colors" to="/">
-                    ご利用ガイド・店頭ルール
-                  </Link>
+                  <button type="button" className="hover:text-primary" onClick={() => document.getElementById('shopping-guide')?.focus()}>ご利用ガイド・店頭ルール</button>
                 </li>
                 <li>
-                  <Link className="hover:text-primary transition-colors" to="/mypage">
-                    会社概要
-                  </Link>
+                  <span>会社概要（準備中）</span>
                 </li>
                 <li>
-                  <Link className="hover:text-primary transition-colors" to="/mypage">
-                    プライバシーポリシー
-                  </Link>
+                  <span>プライバシーポリシー（準備中）</span>
                 </li>
               </ul>
             </div>
@@ -277,18 +266,16 @@ export const CustomerLayout: React.FC = () => {
               </p>
               <ul className="space-y-space-xs font-body-sm text-body-sm">
                 <li>
-                  <Link
+                  {showStoreEntry && <Link
                     className="flex items-center gap-space-xs text-primary hover:text-primary-container transition-colors font-medium"
                     to="/store"
                   >
                     <span className="material-symbols-outlined text-[16px]">lock</span>
-                    <span>店舗スタッフログイン</span>
-                  </Link>
+                    <span>{session ? "店舗管理" : "店舗スタッフログイン"}</span>
+                  </Link>}
                 </li>
                 <li>
-                  <Link className="hover:text-primary transition-colors" to="/store/settings">
-                    新規加盟スーパーのお問い合わせ
-                  </Link>
+                  <span>新規加盟スーパーのお問い合わせ（準備中）</span>
                 </li>
               </ul>
             </div>

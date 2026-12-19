@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 
 export const AccountAccessPage: React.FC = () => {
   const { login, register } = useApp();
-  const navigate = useNavigate();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
@@ -22,10 +21,8 @@ export const AccountAccessPage: React.FC = () => {
       if (mode === 'register') {
         const parts = name.trim().split(/\s+/);
         await register(email, password, { family: parts[0] || '', given: parts.slice(1).join(' ') });
-        navigate('/mypage');
       } else {
-        const current = await login(email, password);
-        navigate(current.profile?.role === 'shop' ? '/store' : '/mypage');
+        await login(email, password);
       }
     } catch (cause) { setError(cause instanceof Error ? cause.message : '認証できませんでした。'); }
     finally { setSubmitting(false); }
@@ -79,9 +76,9 @@ export const AccountAccessPage: React.FC = () => {
           {error && <p role="alert" className="text-error font-body-sm">{error}</p>}
           {mode === 'register' && (
             <div className="flex flex-col gap-1">
-              <label className="font-body-sm font-bold text-on-surface">ニックネーム / お名前</label>
+              <label htmlFor="account-name" className="font-body-sm font-bold text-on-surface">ニックネーム / お名前</label>
               <input
-                type="text"
+                id="account-name" type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -92,9 +89,9 @@ export const AccountAccessPage: React.FC = () => {
           )}
 
           <div className="flex flex-col gap-1">
-            <label className="font-body-sm font-bold text-on-surface">メールアドレス</label>
+            <label htmlFor="account-email" className="font-body-sm font-bold text-on-surface">メールアドレス</label>
             <input
-              type="email"
+              id="account-email" type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -104,10 +101,10 @@ export const AccountAccessPage: React.FC = () => {
           </div>
 
           <div className="flex flex-col gap-1">
-            <label className="font-body-sm font-bold text-on-surface">パスワード</label>
+            <label htmlFor="account-password" className="font-body-sm font-bold text-on-surface">パスワード</label>
             <div className="relative">
               <input
-                type={showPassword ? 'text' : 'password'}
+                id="account-password" type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

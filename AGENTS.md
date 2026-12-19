@@ -18,3 +18,7 @@
 - The main Codex thread owns scope, handoffs, and final acceptance. Work directly for small tasks and keep at most two delegated threads open. Use project_pm only for explicitly delegated coordination.
 - Use project_frontend_dev for scoped frontend work, project_ba for unresolved requirements, and project_senior_dev for substantial design review. For cross-repository work, the PM agrees the API contract first and assigns separate owners; treat the sibling checkout as out of write scope unless the Project Owner explicitly includes it.
 - Use project_qa_tester independently after delegated implementation; report PASS, FAIL, or NOT RUN with evidence. Use project_cost_controller for read-only usage review when needed; report unavailable usage as unknown, never zero. Keep personal Codex settings, hooks, and usage data out of Git.
+
+## 画面受入の継続基準
+
+URL と描画の確認に加え、各操作の遷移先・認証状態・権限・API の結果・画面への反映を記録する。未操作と対象外を区別し、部分接続の画面を描画結果だけで完全接続扱いにしない。

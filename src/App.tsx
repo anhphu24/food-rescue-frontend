@@ -2,6 +2,7 @@ import React, { useLayoutEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import { CustomerLayout } from './layouts/CustomerLayout';
+import { CustomerSessionRoute } from './components/CustomerSessionRoute';
 import { StoreLayout } from './layouts/StoreLayout';
 import { SCREEN_MAP, type ScreenId } from './data/screens';
 import { preservesCustomerScroll } from './components/PageScrollRestoration';
@@ -74,22 +75,27 @@ const RouteEffects: React.FC = () => {
   return null;
 };
 
-export default function App() {
+function AppRoutes() {
+  const { session } = useApp();
   return (
-    <AppProvider>
+    <>
       <RouteEffects />
-      <Routes>
+      <Routes key={session?.user.id ?? 'guest'}>
         <Route element={<CustomerLayout />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/products" element={<ProductSearchPage />} />
           <Route path="/products/:id" element={<ProductDetailPage />} />
           <Route path="/ai-recipes" element={<AIRecipePage />} />
           <Route path="/recipe-set/:id" element={<RecipeSetDetailPage />} />
-          <Route path="/coupon-confirm" element={<CouponConfirmationPage />} />
-          <Route path="/my-coupons" element={<MyCouponsPage />} />
-          <Route path="/my-coupons/:id" element={<CouponBarcodePage />} />
-          <Route path="/mypage" element={<CustomerProfilePage />} />
-          <Route path="/auth" element={<AccountAccessPage />} />
+          <Route element={<CustomerSessionRoute />}>
+            <Route path="/coupon-confirm" element={<CouponConfirmationPage />} />
+            <Route path="/my-coupons" element={<MyCouponsPage />} />
+            <Route path="/my-coupons/:id" element={<CouponBarcodePage />} />
+            <Route path="/mypage" element={<CustomerProfilePage />} />
+          </Route>
+          <Route element={<CustomerSessionRoute signIn />}>
+            <Route path="/auth" element={<AccountAccessPage />} />
+          </Route>
         </Route>
         <Route path="/store" element={<StoreLayout />}>
           <Route index element={<StoreDashboardPage />} />
@@ -108,6 +114,10 @@ export default function App() {
         <Route path="/c08" element={<LegacyDetailRedirect screen="c08" />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </AppProvider>
+    </>
   );
+}
+
+export default function App() {
+  return <AppProvider><AppRoutes /></AppProvider>;
 }

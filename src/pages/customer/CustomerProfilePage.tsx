@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { accountInitial } from '../../utils/accountIdentity';
 import { useApp } from '../../context/AppContext';
 
 export const CustomerProfilePage: React.FC = () => {
@@ -10,14 +11,15 @@ export const CustomerProfilePage: React.FC = () => {
     logout,
     session,
     authReady,
-    customerLoading,
-    apiError,
+    refreshProfile,
+    profileError: loadError,
     selectedStore,
     coupons,
     recipes,
     setStoreModalOpen,
   } = useApp();
   const navigate = useNavigate();
+  const [logoutError, setLogoutError] = useState('');
 
   const [editingAddress, setEditingAddress] = useState(false);
   const [addressDraft, setAddressDraft] = useState(user.address);
@@ -42,21 +44,24 @@ export const CustomerProfilePage: React.FC = () => {
 
   if (!authReady) return <div role="status" className="p-space-lg">アカウントを確認中…</div>;
   if (!session || session.profile?.role !== 'customer') return <div className="p-space-lg" role="status">マイページを見るには<Link className="text-primary underline" to="/auth">ログイン</Link>してください。</div>;
-  if (!user.name || !user.memberId) return <div role={apiError && !customerLoading ? 'alert' : 'status'} className="p-space-lg">{apiError && !customerLoading ? apiError : 'プロフィールを読み込み中…'}</div>;
+  if (!user.memberId) return <div role={loadError ? 'alert' : 'status'} className="p-space-lg">
+    {loadError ? <>{loadError} <button type="button" className="underline" onClick={() => void refreshProfile()}>再試行</button></> : 'プロフィールを読み込み中…'}
+  </div>;
+  const displayName = user.name.trim() || session.user.username || '会員';
   return (
     <div className="w-full max-w-7xl mx-auto px-margin-mobile lg:px-margin py-space-lg flex flex-col gap-space-lg">
       {/* Profile Hero Card */}
       <section className="bg-gradient-to-r from-primary via-primary-container to-tertiary text-on-primary rounded-2xl p-space-lg shadow-md flex flex-col md:flex-row md:items-center justify-between gap-space-md">
         <div className="flex items-center gap-space-md min-w-0">
           <div className="w-16 h-16 rounded-2xl bg-on-primary/20 backdrop-blur-sm flex items-center justify-center text-on-primary font-headline-lg shrink-0">
-            {user.name.slice(0, 1)}
+            {accountInitial(displayName)}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="bg-primary-fixed text-on-primary-fixed font-label-badge px-2.5 py-0.5 rounded-full">会員</span>
               <span className="font-label-caption text-primary-fixed">ID: {user.memberId}</span>
             </div>
-            <h1 className="font-headline-lg text-headline-lg mt-0.5 [overflow-wrap:anywhere]">{user.name} さん</h1>
+            <h1 className="font-headline-lg text-headline-lg mt-0.5 [overflow-wrap:anywhere]">{displayName} さん</h1>
             <p className="font-body-sm text-on-primary-container/90">
               よく利用する店舗: <strong>{selectedStore.name}</strong>
             </p>
@@ -456,12 +461,13 @@ export const CustomerProfilePage: React.FC = () => {
             <div className="pt-space-xs">
               <button
                 type="button"
-                onClick={() => { void logout().then(() => navigate('/auth')).catch((error) => setProfileError(error instanceof Error ? error.message : 'ログアウトできません。')); }}
+                onClick={() => { void logout().then(() => navigate('/', { replace: true })).catch(() => setLogoutError('ログアウトできませんでした。通信状態を確認して、もう一度お試しください。')); }}
                 className="w-full flex items-center justify-center gap-space-xs py-2 px-space-md rounded-lg text-error hover:bg-error-container/40 transition-colors font-body-sm text-body-sm font-medium cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">logout</span>
                 <span>ログアウト</span>
               </button>
+              {logoutError && <p role="alert" className="text-error">{logoutError}</p>}
             </div>
           </div>
 
@@ -471,7 +477,7 @@ export const CustomerProfilePage: React.FC = () => {
               <span>店頭お買い物のコツ</span>
             </div>
             <p className="font-body-sm text-body-sm text-on-surface">
-              夕方17時〜19時はスーパー各店で「見切り品」シールの貼付タイミング。アプリで通知をONにしておくとタイムリーに食材に出会えます。
+              選択した店舗の商品一覧では、販売価格と期限を確認できます。お買い物の前にご覧ください。
             </p>
           </div>
         </aside>

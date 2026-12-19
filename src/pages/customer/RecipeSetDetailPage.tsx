@@ -618,14 +618,15 @@ export const RecipeSetDetailPage: React.FC = () => {
                 className="flex-1 bg-primary text-on-primary font-body-md text-body-md font-bold py-3 rounded-xl text-center shadow-sm hover:bg-primary-container transition-colors flex items-center justify-center gap-1"
               >取得済みクーポンを見る</Link> : <button
                 type="button"
+                disabled={!pricing.isSetComplete || customerLoading}
                 onClick={() => {
                   setBarcodeModalOpen(false);
                   handleProceedToCouponConfirm();
                 }}
-                className="flex-1 bg-primary text-on-primary font-body-md text-body-md font-bold py-3 rounded-xl text-center shadow-sm hover:bg-primary-container transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                className="flex-1 bg-primary text-on-primary font-body-md text-body-md font-bold py-3 rounded-xl text-center shadow-sm hover:bg-primary-container transition-colors flex items-center justify-center gap-1 cursor-pointer disabled:cursor-not-allowed disabled:bg-outline-variant disabled:text-on-surface"
               >
                 <span className="material-symbols-outlined text-[18px]">bookmark</span>
-                <span>クーポン取得画面へ</span>
+                <span>{customerLoading ? '条件を確認中…' : pricing.isSetComplete ? 'クーポン取得画面へ' : 'クーポン条件未達成'}</span>
               </button>}
             </div>
           </div>

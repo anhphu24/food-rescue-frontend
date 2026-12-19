@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { api } from './services';
+import { requestApi, sessionCheckEvent } from './client';
 
 test('coupon acquisition sends one authenticated, CSRF-protected atomic request', async () => {
   const originalFetch = globalThis.fetch;
@@ -27,5 +28,28 @@ test('coupon acquisition sends one authenticated, CSRF-protected atomic request'
     globalThis.fetch = originalFetch;
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
     else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
+
+test('only private 401 responses request an authoritative session check', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const target = new EventTarget();
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: target });
+  let checks = 0;
+  target.addEventListener(sessionCheckEvent, () => { checks += 1; });
+  try {
+    for (const [path, status] of [['/auth/me', 401], ['/auth/login', 401], ['/me/profile', 403], ['/me/profile', 500], ['/me/profile', 401]] as const) {
+      globalThis.fetch = async () => new Response('{}', { status });
+      await assert.rejects(requestApi(path));
+      assert.equal(checks, path === '/me/profile' && status === 401 ? 1 : 0);
+    }
+    globalThis.fetch = async () => { throw new TypeError('offline'); };
+    await assert.rejects(requestApi('/me/profile'));
+    assert.equal(checks, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
   }
 });

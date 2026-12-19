@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../api/services';
 import type { RecipeRecommendation, RecipeReference } from '../../api/types';
@@ -8,6 +8,7 @@ const RECIPE_IMAGE = 'https://lh3.googleusercontent.com/aida-public/AB6AXuATsXIw
 
 export const AIRecipePage: React.FC = () => {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { selectedStore, storeLots, recipes, couponTemplates, toggleSaveRecipe, recipeFilterTab: activeTab, setRecipeFilterTab: setActiveTab, refreshCustomerData, apiError, customerLoading, session } = useApp();
   const selectedLot = storeLots.find((lot) => lot.id === searchParams.get('lot'));
   const savedRecipeIds = recipes.filter((r) => r.saved).map((r) => r.id);
@@ -366,7 +367,7 @@ export const AIRecipePage: React.FC = () => {
                       </h2>
                       <button
                         type="button"
-                        onClick={() => toggleSaveRecipe(rec.id)}
+                        onClick={() => session ? toggleSaveRecipe(rec.id) : navigate('/auth', { state: { returnTo: '/ai-recipes' } })}
                         className={`material-symbols-outlined cursor-pointer transition-colors ${
                           isSaved
                             ? 'text-secondary icon-filled'
